@@ -1,7 +1,7 @@
 alembic==1.20.1
 APScheduler==3.11.3
 fastapi==0.165.2
-httpx==0.29.0
+httpx2==2.18.1
 psycopg2-binary==2.9.13
 pwdlib[argon2]==0.4.2
 pydantic[email]==2.14.4

@@ -1,0 +1,95 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt.exceptions import InvalidTokenError
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.security import decode_access_token
+from app.models.user import User
+from app.services.audit import get_client_ip, log_security_event
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+DbSession = Annotated[Session, Depends(get_db)]
+
+def _unauthorized() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired authentication credentials.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: DbSession,
+) -> User:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise _unauthorized()
+
+    try:
+        payload = decode_access_token(credentials.credentials)
+        sub = payload["sub"]
+        if not isinstance(sub, str):
+            raise TypeError("Token subject must be a string")
+        user_id = UUID(sub)
+    except (InvalidTokenError, ValueError, TypeError, KeyError):
+        raise _unauthorized()
+
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        raise _unauthorized()
+
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_email_verified(current_user: CurrentUser) -> User:
+    if not current_user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email verification required. Verify your email address to continue.",
+        )
+    return current_user
+
+
+VerifiedEmailUser = Annotated[User, Depends(require_email_verified)]
+
+
+def require_kyc_approved(current_user: VerifiedEmailUser) -> User:
+    if not current_user.is_kyc_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "KYC approval required. Complete identity and liveness verification "
+                "to unlock financial actions."
+            ),
+        )
+    return current_user
+
+
+KycApprovedUser = Annotated[User, Depends(require_kyc_approved)]
+
+
+def require_admin(request: Request, current_user: CurrentUser) -> User:
+    if not current_user.is_admin:
+        log_security_event(
+            actor_type=current_user.role,
+            actor_id=current_user.id,
+            action="admin.access_denied",
+            ip_address=get_client_ip(request),
+            details={"method": request.method, "path": request.url.path},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required.",
+        )
+    return current_user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]

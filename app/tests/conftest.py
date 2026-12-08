@@ -1,7 +1,60 @@
 import os
+from collections.abc import Generator
 
-os.environ.setdefault(
-    "DATABASE_URL",
-    "postgresql+psycopg2://postgres:postgres@localhost:5432/paysplit_test",
-)
-os.environ.setdefault("SECRET_KEY", "test-secret-key-for-pytest-suite-32chars")
+import dotenv
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+dotenv.load_dotenv()
+
+import app.models  # noqa: F401, E402
+from app.core import database  # noqa: E402
+from app.core.config import settings  # noqa: E402
+from app.core.database import Base, get_db  # noqa: E402
+from app.main import app  # noqa: E402
+
+URL = os.getenv("DATABASE_URL_TEST")
+if not URL:
+    raise RuntimeError("DATABASE_URL_TEST is missing")
+if URL == settings.DATABASE_URL:
+    raise RuntimeError("DATABASE_URL_TEST must be different from DATABASE_URL")
+
+engine = create_engine(URL, pool_pre_ping=True)
+TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+
+def override_get_db() -> Generator[Session, None, None]:
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@pytest.fixture
+def reset_db(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
+    yield
+    engine.dispose()
+    Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture
+def db(reset_db: None) -> Generator[Session, None, None]:
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@pytest.fixture
+def client(reset_db: None) -> Generator[TestClient, None, None]:
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()

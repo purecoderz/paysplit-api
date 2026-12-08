@@ -12,9 +12,21 @@ class Settings(BaseSettings):
 
     RESEND_API_KEY: str = ""
     EMAIL_FROM: str = "PaySplit <noreply@example.com>"
-    FRONTEND_URL: str = "http://localhost:3000"
+    CORS_ORIGINS: str = "*"
+
+    ADMIN_EMAIL: str = ""
+    ADMIN_PASSWORD: str = ""
+    ADMIN_FIRST_NAME: str = "PaySplit"
+    ADMIN_LAST_NAME: str = "Admin"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        raw = self.CORS_ORIGINS.strip()
+        if not raw or raw == "*":
+            return ["*"]
+        return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
 
 
 settings = Settings()

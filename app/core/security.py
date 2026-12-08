@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -52,3 +53,20 @@ def hash_token(raw_token: str) -> str:
 def generate_token() -> tuple[str, str]:
     raw_token = secrets.token_urlsafe(32)
     return raw_token, hash_token(raw_token)
+
+
+def hash_otp_code(token_id: UUID, code: str) -> str:
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"),
+        f"{token_id}:{code}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def generate_otp_code(token_id: UUID) -> tuple[str, str]:
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    return code, hash_otp_code(token_id, code)
+
+
+def verify_otp_code(*, token_id: UUID, code: str, expected_hash: str) -> bool:
+    return hmac.compare_digest(hash_otp_code(token_id, code), expected_hash)

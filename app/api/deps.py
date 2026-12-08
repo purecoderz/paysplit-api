@@ -6,14 +6,23 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import InvalidTokenError
 from sqlalchemy.orm import Session
 
+from app.adapters.email_resend import ResendEmailProvider
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.user import User
+from app.ports.email import EmailProvider
 from app.services.audit import get_client_ip, log_security_event
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+def get_email_provider() -> EmailProvider:
+    return ResendEmailProvider()
+
+
+EmailProviderDep = Annotated[EmailProvider, Depends(get_email_provider)]
 
 def _unauthorized() -> HTTPException:
     return HTTPException(

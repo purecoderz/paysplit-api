@@ -2,7 +2,16 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,6 +34,9 @@ class AuthToken(Base):
         CheckConstraint(
             "length(token_hash) = 64", name="ck_auth_tokens_hash_len"
         ),
+        CheckConstraint(
+            "attempts >= 0", name="ck_auth_tokens_attempts_nonneg"
+        ),
         Index("ix_auth_tokens_user_id_token_type", "user_id", "token_type"),
     )
 
@@ -36,13 +48,15 @@ class AuthToken(Base):
     )
     token_type: Mapped[str] = mapped_column(String(30), nullable=False)
 
-
+    # 64-char hex digest (SHA-256 for refresh tokens; HMAC-SHA256 for 6-digit OTPs).
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
 
+    attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    
     used_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

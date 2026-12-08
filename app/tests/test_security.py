@@ -9,9 +9,11 @@ from app.core.config import settings
 from app.core.security import (
     create_access_token,
     decode_access_token,
+    generate_otp_code,
     generate_token,
     hash_password,
     hash_token,
+    verify_otp_code,
     verify_password,
 )
 
@@ -111,3 +113,18 @@ def test_generate_and_hash_opaque_token() -> None:
     assert hash_token(raw_1) == digest_1
     assert raw_1 != raw_2
     assert digest_1 != digest_2
+
+
+def test_generate_and_verify_otp_code() -> None:
+    token_id_1 = uuid.uuid4()
+    token_id_2 = uuid.uuid4()
+    code, digest = generate_otp_code(token_id_1)
+
+    assert len(code) == 6 and code.isdigit()
+    assert len(digest) == 64
+    assert verify_otp_code(token_id=token_id_1, code=code, expected_hash=digest) is True
+    assert (
+        verify_otp_code(token_id=token_id_1, code="000000" if code != "000000" else "999999", expected_hash=digest)
+        is False
+    )
+    assert verify_otp_code(token_id=token_id_2, code=code, expected_hash=digest) is False

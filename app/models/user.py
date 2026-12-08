@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.core.database import Base
+from app.core.db_utils import in_values
 
 
 class UserRole(StrEnum):
@@ -24,18 +25,13 @@ class KycStatus(StrEnum):
     REVERIFICATION_REQUIRED = "reverification_required"
 
 
-def _in_values(column: str, enum_cls: type[StrEnum]) -> str:
-    values = ", ".join(f"'{member.value}'" for member in enum_cls)
-    return f"{column} IN ({values})"
-
-
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("email = lower(email)", name="ck_users_email_lowercase"),
-        CheckConstraint(_in_values("role", UserRole), name="ck_users_role_valid"),
+        CheckConstraint(in_values("role", UserRole), name="ck_users_role_valid"),
         CheckConstraint(
-            _in_values("kyc_status", KycStatus), name="ck_users_kyc_status_valid"
+            in_values("kyc_status", KycStatus), name="ck_users_kyc_status_valid"
         ),
         CheckConstraint("kyc_tier >= 0", name="ck_users_kyc_tier_nonneg"),
         # Tier >= 1 iff KYC is approved; tier == 0 whenever KYC is not approved.

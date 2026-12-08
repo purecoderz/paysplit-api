@@ -34,11 +34,13 @@ def test_access_token_roundtrip() -> None:
 
 
 def test_decode_access_token_rejects_expired_token() -> None:
+    now = datetime.now(UTC)
     expired_payload = {
         "sub": str(uuid.uuid4()),
         "role": "customer",
         "type": "access",
-        "exp": datetime.now(UTC) - timedelta(minutes=1),
+        "iat": now - timedelta(minutes=10),
+        "exp": now - timedelta(minutes=1),
     }
     token = jwt.encode(
         expired_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM
@@ -49,11 +51,13 @@ def test_decode_access_token_rejects_expired_token() -> None:
 
 
 def test_decode_access_token_rejects_wrong_token_type() -> None:
+    now = datetime.now(UTC)
     wrong_type_payload = {
         "sub": str(uuid.uuid4()),
         "role": "customer",
         "type": "refresh",
-        "exp": datetime.now(UTC) + timedelta(minutes=10),
+        "iat": now,
+        "exp": now + timedelta(minutes=10),
     }
     token = jwt.encode(
         wrong_type_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM
@@ -64,10 +68,12 @@ def test_decode_access_token_rejects_wrong_token_type() -> None:
 
 
 def test_decode_access_token_rejects_missing_subject() -> None:
+    now = datetime.now(UTC)
     no_sub_payload = {
         "role": "customer",
         "type": "access",
-        "exp": datetime.now(UTC) + timedelta(minutes=10),
+        "iat": now,
+        "exp": now + timedelta(minutes=10),
     }
     token = jwt.encode(
         no_sub_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM
@@ -78,11 +84,13 @@ def test_decode_access_token_rejects_missing_subject() -> None:
 
 
 def test_decode_access_token_rejects_invalid_signature() -> None:
+    now = datetime.now(UTC)
     payload = {
         "sub": str(uuid.uuid4()),
         "role": "customer",
         "type": "access",
-        "exp": datetime.now(UTC) + timedelta(minutes=10),
+        "iat": now,
+        "exp": now + timedelta(minutes=10),
     }
     token = jwt.encode(
         payload,

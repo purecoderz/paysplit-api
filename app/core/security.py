@@ -34,7 +34,12 @@ def create_access_token(user_id: UUID, role: str) -> str:
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
-    payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    payload = jwt.decode(
+        token,
+        settings.SECRET_KEY,
+        algorithms=[settings.ALGORITHM],
+        options={"require": ["exp", "iat", "sub"]},
+    )
     if payload.get("type") != "access" or not payload.get("sub"):
         raise InvalidTokenError("Invalid access token payload")
     return payload

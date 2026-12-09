@@ -8,12 +8,14 @@ from jwt.exceptions import InvalidTokenError
 from sqlalchemy.orm import Session
 
 from app.adapters.email_resend import ResendEmailProvider
+from app.adapters.payments_paystack import PaystackPaymentProvider
 from app.adapters.router import get_verification_provider
 from app.core.database import get_db
 from app.core.rate_limit import rate_limiter
 from app.core.security import decode_access_token
 from app.models.user import User
 from app.ports.email import EmailProvider
+from app.ports.payments import PaymentProvider
 from app.ports.verification import VerificationProvider
 from app.services.audit import get_client_ip, log_security_event
 
@@ -31,10 +33,15 @@ def get_kyc_provider_resolver() -> VerificationProviderResolver:
     return get_verification_provider
 
 
+def get_payment_provider() -> PaymentProvider:
+    return PaystackPaymentProvider()
+
+
 EmailProviderDep = Annotated[EmailProvider, Depends(get_email_provider)]
 KycProviderResolverDep = Annotated[
     VerificationProviderResolver, Depends(get_kyc_provider_resolver)
 ]
+PaymentProviderDep = Annotated[PaymentProvider, Depends(get_payment_provider)]
 
 def _unauthorized() -> HTTPException:
     return HTTPException(

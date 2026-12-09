@@ -12,9 +12,12 @@ from app.models.ledger import (
     LedgerPosting,
     PostingDirection,
 )
+from app.models.salary_account import SalaryAccount, SalaryAccountStatus
+from app.models.salary_inflow import SalaryInflow, SalaryInflowStatus
 from app.models.split_rule import SplitRule, SplitRuleMethod, SplitRuleStatus
 from app.models.user import KycStatus, User, UserRole
 from app.models.wallet import Wallet, WalletCategory
+from app.models.webhook_event import WebhookEvent, WebhookProcessedStatus
 
 __all__ = [
     "AuditActorType",
@@ -33,6 +36,10 @@ __all__ = [
     "LedgerPosting",
     "PostingDirection",
     "SYSTEM_ACCOUNT_TYPES",
+    "SalaryAccount",
+    "SalaryAccountStatus",
+    "SalaryInflow",
+    "SalaryInflowStatus",
     "SplitRule",
     "SplitRuleMethod",
     "SplitRuleStatus",
@@ -42,4 +49,6 @@ __all__ = [
     "UserRole",
     "Wallet",
     "WalletCategory",
+    "WebhookEvent",
+    "WebhookProcessedStatus",
 ]

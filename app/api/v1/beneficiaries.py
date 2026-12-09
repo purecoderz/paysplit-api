@@ -2,17 +2,30 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request, Response, status
 
-from app.api.deps import DbSession, VerifiedEmailUser
+from app.api.deps import DbSession, PaymentProviderDep, VerifiedEmailUser
 from app.schemas.beneficiary import (
     BeneficiaryCreate,
     BeneficiaryDetailResponse,
     BeneficiaryResponse,
     BeneficiaryUpdate,
 )
+from app.schemas.salary_account import ResolveAccountRequest, ResolveAccountResponse
 from app.services import beneficiary as beneficiary_service
+from app.services import salary_account as salary_account_service
 from app.services.audit import get_client_ip
 
 router = APIRouter(prefix="/beneficiaries", tags=["Beneficiaries"])
+
+
+@router.post("/resolve-account", response_model=ResolveAccountResponse)
+def resolve_beneficiary_account(
+    payload: ResolveAccountRequest,
+    _current_user: VerifiedEmailUser,
+    payment_provider: PaymentProviderDep,
+) -> ResolveAccountResponse:
+    return salary_account_service.resolve_bank_account(
+        payment_provider=payment_provider, payload=payload
+    )
 
 
 @router.post(

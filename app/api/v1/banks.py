@@ -1,0 +1,18 @@
+from fastapi import APIRouter, Query
+
+from app.api.deps import PaymentProviderDep, VerifiedEmailUser
+from app.schemas.salary_account import BankResponse
+from app.services import salary_account as salary_account_service
+
+router = APIRouter(prefix="/banks", tags=["Banks"])
+
+
+@router.get("", response_model=list[BankResponse])
+def list_banks(
+    _current_user: VerifiedEmailUser,
+    payment_provider: PaymentProviderDep,
+    country: str = Query(default="nigeria", min_length=2, max_length=40),
+) -> list[BankResponse]:
+    return salary_account_service.list_banks(
+        payment_provider=payment_provider, country=country
+    )

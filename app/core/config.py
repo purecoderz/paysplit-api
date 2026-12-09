@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     DOJAH_APP_ID: str = ""
     DOJAH_SECRET_KEY: str = Field(default="", repr=False)
 
+    PAYSTACK_BASE_URL: str = "https://api.paystack.co"
+    PAYSTACK_SECRET_KEY: str = Field(default="", repr=False)
+    PAYSTACK_WEBHOOK_SECRET: str = Field(default="", repr=False)
+    PAYSTACK_PREFERRED_BANK: str = "test-bank"
+    PAYSTACK_ALLOW_SANDBOX_DVA_FALLBACK: bool = False
+
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = Field(default="", repr=False)
     ADMIN_FIRST_NAME: str = "PaySplit"

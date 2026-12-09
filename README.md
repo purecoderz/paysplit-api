@@ -3,8 +3,8 @@
 Backend for PaySplit, a salary splitter: incoming salary is routed automatically into savings and transfers to other people by rules the user defines. This repository is the API and engine consumed by separate web and mobile clients.
 
 > **Status: work in progress.**
-> **Implemented:** authentication, user profile and tier limits, Nigerian KYC (BVN/NIN + liveness via the Dojah sandbox), audit log, transactional email.
-> **Not yet built:** double-entry ledger, wallets, beneficiaries, split rules and engine, payments, scheduler, admin API, dashboard, statements.
+> **Implemented:** authentication, user profile and tier limits, Nigerian KYC (BVN/NIN + liveness via the Dojah sandbox), audit log, transactional email, double-entry ledger core.
+> **Not yet built:** wallets, beneficiaries, split rules and engine, payments, scheduler, admin API, dashboard, statements.
 
 ## Stack
 
@@ -127,6 +127,7 @@ KYC abuse protection:
 
 - **Ports and adapters.** Third parties sit behind small interfaces in `app/ports` (`EmailProvider`, `VerificationProvider`). Adapters in `app/adapters` implement them for Resend and Dojah, and a region router picks the KYC adapter from the user's country. Core services never import a vendor SDK.
 - **Layers.** `app/api/v1` (routes and auth/rate-limit dependencies) → `app/services` (business rules) → `app/models` (SQLAlchemy). `app/schemas` is the OpenAPI contract.
+- **Double-entry ledger.** `ledger_accounts`, `ledger_journal_entries` and `ledger_postings` store all money movements in `BIGINT` minor units (kobo) with explicit ISO-4217 currency. Balances are always derived from postings, never stored in place. Postgres triggers enforce append-only immutability (`BEFORE UPDATE OR DELETE` blocked) and commit-time balance (`SUM(debits) == SUM(credits)` with matching currency). `post_transaction()` locks all involved accounts `FOR UPDATE` in ascending UUID order, automatically blocks overdrafts on user liability accounts (`user_salary`, `user_wallet`, `transfer_in_transit`), and handles idempotent replays via `PostResult(entry, created)`. Failed transfers are reversed with a new compensating entry linked via `reverses_journal_entry_id` (partial unique index enforces at-most-once reversal).
 - **Audit log.** Sensitive actions are written to `audit_logs` with automatic redaction of BVN/NIN, OTPs, passwords, tokens and secrets. Security rejections (failed login, denied admin access) use an independent session so request rollbacks cannot erase them. `actor_id` is `ON DELETE SET NULL` with an `actor_type` snapshot, so history survives user deletion.
 - **No plaintext secrets.** Passwords use Argon2id. Tokens use 256-bit random values stored only as SHA-256 digests. Sign-in runs a dummy hash for unknown emails to equalize timing.
 

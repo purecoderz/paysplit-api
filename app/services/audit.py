@@ -13,7 +13,7 @@ from app.models.audit_log import AuditActorType, AuditLog
 logger = logging.getLogger(__name__)
 
 _SAFE_KEYS = {"token_type", "token_id"}
-_SENSITIVE_EXACT = {"bvn", "nin", "otp", "pin", "cvv", "account_number"}
+_SENSITIVE_EXACT = {"bvn", "nin", "otp", "otp_code", "code", "pin", "cvv", "account_number"}
 _SENSITIVE_PARTS = ("password", "token", "secret", "authorization", "api_key")
 
 

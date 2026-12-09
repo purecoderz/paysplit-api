@@ -4,15 +4,18 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 from jwt.exceptions import InvalidTokenError
+from pydantic import ValidationError
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.core.security import (
     create_access_token,
     decode_access_token,
     generate_otp_code,
     generate_token,
+    hash_identifier,
     hash_password,
     hash_token,
+    mask_identifier,
     verify_otp_code,
     verify_password,
 )
@@ -128,3 +131,45 @@ def test_generate_and_verify_otp_code() -> None:
         is False
     )
     assert verify_otp_code(token_id=token_id_2, code=code, expected_hash=digest) is False
+
+
+def test_settings_enforces_secret_key_strength_and_hides_repr() -> None:
+    assert settings.SECRET_KEY not in repr(settings)
+    assert settings.KYC_HASH_KEY not in repr(settings)
+    assert settings.DATABASE_URL not in repr(settings)
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            DATABASE_URL="postgresql+psycopg2://u:p@localhost:5432/db",
+            SECRET_KEY="too-short",
+            KYC_HASH_KEY="b" * 32,
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            DATABASE_URL="postgresql+psycopg2://u:p@localhost:5432/db",
+            SECRET_KEY="a" * 32,
+            KYC_HASH_KEY="too-short",
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            DATABASE_URL="postgresql+psycopg2://u:p@localhost:5432/db",
+            SECRET_KEY="a" * 32,
+            KYC_HASH_KEY="b" * 32,
+            ALGORITHM="none",  # type: ignore[arg-type]
+        )
+
+
+def test_mask_and_hash_identifier() -> None:
+    assert mask_identifier("22222222222") == "*******2222"
+    assert mask_identifier("70123456789") == "*******6789"
+    assert mask_identifier("1234") == "****"
+
+    digest = hash_identifier(country="ng", id_type="BVN", raw_id=" 22222222222 ")
+    assert len(digest) == 64
+    assert digest == hash_identifier(country="NG", id_type="bvn", raw_id="22222222222")
+    assert digest != hash_identifier(country="NG", id_type="nin", raw_id="22222222222")

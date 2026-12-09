@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
@@ -7,22 +8,33 @@ from jwt.exceptions import InvalidTokenError
 from sqlalchemy.orm import Session
 
 from app.adapters.email_resend import ResendEmailProvider
+from app.adapters.router import get_verification_provider
 from app.core.database import get_db
+from app.core.rate_limit import rate_limiter
 from app.core.security import decode_access_token
 from app.models.user import User
 from app.ports.email import EmailProvider
+from app.ports.verification import VerificationProvider
 from app.services.audit import get_client_ip, log_security_event
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
 DbSession = Annotated[Session, Depends(get_db)]
+VerificationProviderResolver = Callable[[str], VerificationProvider]
 
 
 def get_email_provider() -> EmailProvider:
     return ResendEmailProvider()
 
 
+def get_kyc_provider_resolver() -> VerificationProviderResolver:
+    return get_verification_provider
+
+
 EmailProviderDep = Annotated[EmailProvider, Depends(get_email_provider)]
+KycProviderResolverDep = Annotated[
+    VerificationProviderResolver, Depends(get_kyc_provider_resolver)
+]
 
 def _unauthorized() -> HTTPException:
     return HTTPException(
@@ -82,7 +94,29 @@ def require_kyc_approved(current_user: VerifiedEmailUser) -> User:
     return current_user
 
 
+def user_rate_limit(
+    scope: str, *, max_requests: int, window_seconds: int = 60
+) -> Callable[[User], None]:
+    """Rate-limit an authenticated route per user (not per IP).
+
+    Many mobile networks put lots of users behind one shared address, so a
+    per-IP limit could lock a user out because of strangers. Public routes
+    (no user yet) keep using the per-IP `rate_limit`.
+    """
+
+    def dependency(current_user: VerifiedEmailUser) -> None:
+        rate_limiter.check(
+            f"{scope}:user:{current_user.id}",
+            max_requests=max_requests,
+            window_seconds=window_seconds,
+        )
+
+    return dependency
+
+
 KycApprovedUser = Annotated[User, Depends(require_kyc_approved)]
+require_kyc_verified = require_kyc_approved
+KycVerifiedUser = KycApprovedUser
 
 
 def require_admin(request: Request, current_user: CurrentUser) -> User:

@@ -60,7 +60,9 @@ def test_register_verify_email_otp_and_resend_cooldown(
         "/api/v1/auth/resend-verification",
         json={"email": "ada@example.com"},
     )
-    assert cooldown_resp.status_code == 429
+    # Cooldown is silent (200, no email) so it can't be told apart from an unknown email.
+    assert cooldown_resp.status_code == 200
+    assert len(email_box.sent) == 1
 
     unknown_resend = client.post(
         "/api/v1/auth/resend-verification",
@@ -85,7 +87,7 @@ def test_register_verify_email_otp_and_resend_cooldown(
 
 
 def test_otp_code_burns_after_five_wrong_attempts(
-    client: TestClient, email_box: InMemoryEmailProvider
+    client: TestClient, email_box: InMemoryEmailProvider, db: Session
 ) -> None:
     _register(client, email="lockout@example.com")
     real_code = _extract_otp_code(email_box.sent[-1].text)
@@ -97,6 +99,12 @@ def test_otp_code_burns_after_five_wrong_attempts(
             json={"email": "lockout@example.com", "code": wrong_code},
         )
         assert resp.status_code == 400
+
+    burned_log = db.scalar(
+        select(AuditLog).where(AuditLog.action == "auth.otp_burned")
+    )
+    assert burned_log is not None
+    assert burned_log.details == {"token_type": "email_verification"}
 
     burned_resp = client.post(
         "/api/v1/auth/verify-email",
@@ -132,6 +140,9 @@ def test_login_me_refresh_rotation_and_logout(
         json={"email": "grace@example.com", "password": "StrongPass123!"},
     )
     assert login_resp.status_code == 200
+    assert login_resp.headers["Cache-Control"] == "no-store"
+    assert login_resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert login_resp.headers["X-Frame-Options"] == "DENY"
     tokens = login_resp.json()
     access_1 = tokens["access_token"]
     refresh_1 = tokens["refresh_token"]

@@ -139,6 +139,7 @@ def _consume_otp_code(
     submitted_code: str,
     error_detail: str,
     now: datetime,
+    ip_address: str | None = None,
 ) -> AuthToken:
     token_row = db.scalar(
         select(AuthToken)
@@ -165,6 +166,16 @@ def _consume_otp_code(
         token_row.attempts += 1
         if token_row.attempts >= MAX_OTP_ATTEMPTS:
             token_row.used_at = now
+            log_audit(
+                db,
+                actor_type=user.role,
+                actor_id=user.id,
+                action="auth.otp_burned",
+                entity_type="user",
+                entity_id=user.id,
+                ip_address=ip_address,
+                details={"token_type": token_type.value},
+            )
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -300,6 +311,7 @@ def verify_email(
         submitted_code=payload.code,
         error_detail=error_detail,
         now=now,
+        ip_address=ip_address,
     )
     _revoke_unused_tokens(
         db,
@@ -336,13 +348,12 @@ def resend_verification_email(
     if user is None or not user.is_active or user.is_email_verified:
         return
 
+    # Silent return (no 429) so the response never reveals that an unverified
+    # account exists for this email; same approach as request_password_reset.
     if _within_cooldown(
         db, user_id=user.id, token_type=TokenType.EMAIL_VERIFICATION
     ):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Please wait a minute before requesting another verification code.",
-        )
+        return
 
     now = datetime.now(UTC)
     _revoke_unused_tokens(
@@ -622,6 +633,7 @@ def reset_password(
         submitted_code=payload.code,
         error_detail=error_detail,
         now=now,
+        ip_address=ip_address,
     )
     user.hashed_password = hash_password(payload.password)
     _revoke_unused_tokens(

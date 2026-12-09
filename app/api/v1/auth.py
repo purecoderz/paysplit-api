@@ -110,7 +110,11 @@ def login(
     )
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit("auth.refresh", max_requests=20, window_seconds=60))],
+)
 def refresh_tokens(
     payload: RefreshTokenRequest,
     request: Request,
@@ -123,7 +127,11 @@ def refresh_tokens(
     )
 
 
-@router.post("/logout", response_model=MessageResponse)
+@router.post(
+    "/logout",
+    response_model=MessageResponse,
+    dependencies=[Depends(rate_limit("auth.logout", max_requests=20, window_seconds=60))],
+)
 def logout(
     payload: LogoutRequest,
     request: Request,

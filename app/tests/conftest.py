@@ -10,13 +10,13 @@ from sqlalchemy.orm import Session, sessionmaker
 dotenv.load_dotenv()
 
 import app.models  # noqa: F401, E402
-from app.api.deps import get_email_provider  # noqa: E402
+from app.api.deps import get_email_provider, get_kyc_provider_resolver  # noqa: E402
 from app.core import database  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.core.database import Base, get_db  # noqa: E402
 from app.core.rate_limit import rate_limiter  # noqa: E402
 from app.main import app  # noqa: E402
-from app.tests.fakes import InMemoryEmailProvider  # noqa: E402
+from app.tests.fakes import FakeVerificationProvider, InMemoryEmailProvider  # noqa: E402
 
 URL = os.getenv("DATABASE_URL_TEST")
 if not URL:
@@ -63,11 +63,21 @@ def email_box() -> InMemoryEmailProvider:
 
 
 @pytest.fixture
+def fake_kyc() -> FakeVerificationProvider:
+    return FakeVerificationProvider()
+
+
+@pytest.fixture
 def client(
-    reset_db: None, email_box: InMemoryEmailProvider
+    reset_db: None,
+    email_box: InMemoryEmailProvider,
+    fake_kyc: FakeVerificationProvider,
 ) -> Generator[TestClient, None, None]:
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_email_provider] = lambda: email_box
+    app.dependency_overrides[get_kyc_provider_resolver] = lambda: (
+        lambda _country: fake_kyc
+    )
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

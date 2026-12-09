@@ -86,6 +86,8 @@ def test_log_audit_persists_and_scrubs_secrets(db: Session) -> None:
         ip_address="192.0.2.10",
         details={
             "bvn": "22222222222",
+            "code": "482910",
+            "bank_code": "058",
             "account_number": "0123456789",
             "account_number_masked": "******6789",
             "token_type": "email_verification",
@@ -101,6 +103,8 @@ def test_log_audit_persists_and_scrubs_secrets(db: Session) -> None:
     assert saved.actor_id == user.id
     assert saved.details == {
         "bvn": "[redacted]",
+        "code": "[redacted]",
+        "bank_code": "058",
         "account_number": "[redacted]",
         "account_number_masked": "******6789",
         "token_type": "email_verification",

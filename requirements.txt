@@ -8,5 +8,7 @@ pydantic[email]==2.14.4
 pydantic-settings==2.16.4
 PyJWT==2.15.1
 pytest==9.2.0
+python-multipart==0.0.34
 SQLAlchemy==2.1.10
+tzdata==2026.6
 uvicorn==0.55.0

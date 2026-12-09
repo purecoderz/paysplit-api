@@ -70,3 +70,20 @@ def generate_otp_code(token_id: UUID) -> tuple[str, str]:
 
 def verify_otp_code(*, token_id: UUID, code: str, expected_hash: str) -> bool:
     return hmac.compare_digest(hash_otp_code(token_id, code), expected_hash)
+
+
+def mask_identifier(raw_id: str, *, visible_trailing: int = 4) -> str:
+    cleaned = raw_id.strip()
+    if len(cleaned) <= visible_trailing:
+        return "*" * len(cleaned)
+    masked_len = len(cleaned) - visible_trailing
+    return ("*" * masked_len) + cleaned[-visible_trailing:]
+
+
+def hash_identifier(*, country: str, id_type: str, raw_id: str) -> str:
+    message = f"{country.strip().upper()}:{id_type.strip().lower()}:{raw_id.strip()}"
+    return hmac.new(
+        settings.KYC_HASH_KEY.encode("utf-8"),
+        message.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()

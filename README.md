@@ -2,12 +2,13 @@
 
 Backend for PaySplit, a salary splitter: incoming salary is routed automatically into savings and transfers to other people by rules the user defines. This repository is the API and engine consumed by separate web and mobile clients.
 
-> **Status:** work in progress. Implemented: authentication, user profile and tier limits, Nigerian KYC (BVN/NIN + liveness via Dojah sandbox), audit log, transactional email. Not yet built: ledger, wallets, beneficiaries, split rules/engine, payments, scheduler, admin API, dashboard, statements. See [docs/04](docs/04-api-endpoints-and-build-roadmap.md) for the roadmap.
+> **Status: work in progress.**
+> **Implemented:** authentication, user profile and tier limits, Nigerian KYC (BVN/NIN + liveness via the Dojah sandbox), audit log, transactional email.
+> **Not yet built:** double-entry ledger, wallets, beneficiaries, split rules and engine, payments, scheduler, admin API, dashboard, statements.
 
 ## Stack
 
 Python 3.12 · FastAPI · PostgreSQL · SQLAlchemy 2 · Alembic · Pydantic v2 · Argon2id · PyJWT · httpx2 · Resend (email) · Dojah sandbox (KYC) · pytest.
-Rationale for each choice: [docs/05 §3](docs/05-api-docs-and-writeup-notes.md).
 
 ## Setup
 
@@ -18,14 +19,27 @@ pip install -r requirements.txt
 cp .env.example .env        # then fill in the values
 ```
 
-Key variables (full table in [docs/05 §2](docs/05-api-docs-and-writeup-notes.md)):
+### Environment variables
 
-| Variable | Purpose |
-| :--- | :--- |
-| `DATABASE_URL` / `DATABASE_URL_TEST` | App and test PostgreSQL databases (must differ) |
-| `SECRET_KEY`, `KYC_HASH_KEY` | Separate secrets, each at least 32 chars (`openssl rand -hex 32`) |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Transactional email |
-| `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` | Dojah **sandbox** credentials (`DOJAH_BASE_URL` defaults to `https://sandbox.dojah.io`) |
+| Variable | Required | Default | Notes |
+| :--- | :---: | :--- | :--- |
+| `DATABASE_URL` | Yes | — | PostgreSQL URL (`postgresql+psycopg2://...`). |
+| `DATABASE_URL_TEST` | Tests | — | Separate database for `pytest`; must differ from `DATABASE_URL` (enforced so test teardown can never drop the main DB). |
+| `SECRET_KEY` | Yes | — | HMAC secret for JWTs and OTPs, at least 32 bytes (`openssl rand -hex 32`). |
+| `KYC_HASH_KEY` | Yes | — | Separate secret (at least 32 bytes) for hashing BVN/NIN, so rotating `SECRET_KEY` never orphans KYC records. |
+| `RESEND_API_KEY` | Prod | `""` | Resend API key for transactional email. |
+| `EMAIL_FROM` | Prod | `PaySplit <noreply@example.com>` | Sender on your verified Resend domain. |
+| `DOJAH_APP_ID` | KYC | `""` | Dojah Application ID (`AppId` header). |
+| `DOJAH_SECRET_KEY` | KYC | `""` | Dojah secret key (`Authorization` header, raw, no `Bearer`). |
+| `DOJAH_BASE_URL` | No | `https://sandbox.dojah.io` | Sandbox host; live is `https://api.dojah.io`. |
+| `ALGORITHM` | No | `HS256` | JWT algorithm (`HS256`/`HS384`/`HS512`). |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `30` | Access token lifetime. |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | No | `7` | Refresh token lifetime. |
+| `EMAIL_VERIFICATION_EXPIRE_MINUTES` | No | `60` | Email verification code lifetime. |
+| `PASSWORD_RESET_EXPIRE_MINUTES` | No | `30` | Password reset code lifetime. |
+| `CORS_ORIGINS` | No | `*` | `*` or a comma-separated origin list. Safe with `*` because auth uses Bearer headers, not cookies. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Seed | — | Used by the admin seed script. |
+| `ADMIN_FIRST_NAME`, `ADMIN_LAST_NAME` | No | `PaySplit`, `Admin` | Seeded admin name. |
 
 Secrets live only in `.env`, which is git-ignored.
 
@@ -37,7 +51,7 @@ python -m app.scripts.seed_admin          # optional: seed an admin (ADMIN_* var
 uvicorn app.main:app --reload             # development
 ```
 
-OpenAPI docs: `http://localhost:8000/docs` (spec at `/openapi.json`). Health check: `GET /health`.
+OpenAPI docs: `http://localhost:8000/docs` (spec at `/openapi.json`). Health check: `GET /health` (`200` or `503` if the database is unreachable).
 
 ### Production
 
@@ -46,8 +60,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 \
   --proxy-headers --forwarded-allow-ips="<proxy ip>"
 ```
 
-- Set `--forwarded-allow-ips` to the proxy's IP. Use `*` only if port 8000 is not reachable from the internet; otherwise clients can spoof their IP.
-- Run **one worker**: rate limits are per process.
+- **Client IP behind a proxy.** Without these flags every user shares the proxy's address and therefore one rate limit. Set `--forwarded-allow-ips` to the proxy's IP. Use `*` only if port 8000 is not reachable from the internet; otherwise clients can spoof their IP. After deploying, check that two different clients get separate counts.
+- **One worker.** Rate limits are per process (see limitations), and a single worker also suits Argon2's memory use.
 
 ## Tests
 
@@ -55,28 +69,87 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 \
 pytest
 ```
 
-Tests run against a real PostgreSQL database (`DATABASE_URL_TEST`), not SQLite. Email and KYC providers are replaced with fakes; the Dojah adapter is tested against mocked HTTP responses.
+Tests run against a real PostgreSQL database (`DATABASE_URL_TEST`), not SQLite, so `CHECK` constraints, unique indexes and JSONB behave as in production. Email and KYC providers are replaced with fakes in the end-to-end tests, and the Dojah adapter is tested against mocked HTTP responses.
+
+## API overview (`/api/v1`)
+
+Auth is `Authorization: Bearer <access_token>`. Request bodies are JSON, except the selfie upload.
+
+| Area | Endpoints |
+| :--- | :--- |
+| Auth | `POST /auth/register`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`; `GET /auth/me` |
+| Profile | `GET /users/me`; `PUT` and `PATCH /users/me/profile`; `PUT /users/me/salary-day` |
+| KYC | `GET /kyc/requirements`, `GET /kyc/status`, `POST /kyc/identity`, `POST /kyc/liveness` |
+| System | `GET /health` |
+
+Contract notes for client teams:
+
+- **Tokens.** Access JWT (30 min) and opaque refresh token (7 days). Refresh tokens are single-use and rotated. Replaying a rotated token is treated as theft and revokes all of that user's refresh tokens. Only SHA-256 digests are stored.
+- **Email verification and password reset** use 6-digit codes (60 and 30 min). They are stored as HMAC digests and burned after 5 wrong guesses. No frontend URLs are involved, so web, mobile and Postman all work the same.
+- **Password policy.** 8 to 128 characters with at least one upper-case letter, one lower-case letter and one digit.
+- **Status codes.** `401` means missing, invalid or expired token (refresh, or sign in again). `403` means email not verified, KYC not approved, or admin only. Configuration endpoints work before KYC approval; only financial execution is blocked.
+- **Validation errors.** `422` with `{"detail": [{"type", "loc", "msg"}]}`. `input` and `ctx` are stripped so passwords, IDs and selfies are never echoed.
+- **Rate limits** (`429` with `Retry-After`). Public auth routes are limited per client IP, from 5 to 20 requests per minute depending on the route. Authenticated KYC routes are limited per user.
+- **Security headers** on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. `/auth/*` also sets `Cache-Control: no-store`.
+- **Defaults.** Currency `NGN`, timezone `Africa/Lagos`, all money in integer minor units (kobo). `country` currently supports `NG` only; phone numbers are normalized to E.164.
+
+### Profile and tier limits
+
+`expected_salary_day` is `1..31`; months without that day clamp to the last day of the month. It is only an estimate for reminders and never triggers a split by itself. Limits are in kobo:
+
+| Tier | Disburse | Single transfer | Daily | Monthly | Wallet balance |
+| :--- | :---: | ---: | ---: | ---: | ---: |
+| 0 (unverified) | No | 0 | 0 | 0 | 0 |
+| 1 (KYC verified) | Yes | 500,000.00 | 1,000,000.00 | 5,000,000.00 | 10,000,000.00 |
+| 2 (enhanced) | Yes | 5,000,000.00 | 10,000,000.00 | 50,000,000.00 | 100,000,000.00 |
+
+### KYC flow
+
+1. Complete the profile (`country`, `phone_number`).
+2. `POST /kyc/identity` with `{"id_type": "bvn" | "nin", "id_number": "<11 digits>"}`. The identifier goes to Dojah. Raw BVN/NIN is never stored, only a masked value (`*******1234`) and an HMAC hash.
+3. `POST /kyc/liveness` as `multipart/form-data` with one file field named `selfie` (JPEG or PNG, up to 5 MB, checked by file signature). Errors: `413` too large, `415` not JPEG/PNG (HEIC from iPhones is rejected, so convert before upload), `422` missing field.
+4. When both stages pass, `kyc_status` becomes `approved` and `kyc_tier` becomes `1`. The change is audited and an approval email is sent.
+
+`GET /kyc/status` returns the per-stage status, the masked ID, and a `next_step` enum clients can switch on:
+`complete_profile` | `submit_identity` | `retry_identity` | `submit_liveness` | `retry_liveness` | `pending_review` | `contact_support` | `none` (approved users get the string `"none"`, never `null`).
+`GET /users/me` returns `next_onboarding_step`: `verify_email` | `complete_profile` | `complete_kyc` | `set_expected_salary_day` | `none`.
+
+`kyc_status` values: `not_started`, `in_progress`, `pending_review`, `action_required`, `approved`, `rejected`, `reverification_required`. A database constraint guarantees `approved` implies `kyc_tier >= 1`.
+
+KYC abuse protection:
+
+- Per user, 5 requests per minute on each KYC route.
+- A shared per-user throttle of 5 provider-bound submissions per minute. Early `400`/`409` rejections don't count.
+- A cap of 6 attempts per user (`429`, "contact support") to block BVN enumeration. It resets only when an admin sets `reverification_required`.
+- Provider failures return `503` (retryable) or `502`, never provider details.
 
 ## Architecture
 
-- **Ports and adapters.** Third parties sit behind small interfaces (`app/ports`): `EmailProvider`, `VerificationProvider`. Adapters (`app/adapters`) implement them for Resend and Dojah, and a region router picks the KYC adapter from the user's country. Core services never import a vendor SDK.
-- **Layers.** `app/api/v1` (routes, auth/rate-limit dependencies) → `app/services` (business rules) → `app/models` (SQLAlchemy). Schemas in `app/schemas` are the OpenAPI contract.
-- **KYC.** BVN or NIN lookup, then a selfie liveness check (multipart upload, JPEG/PNG up to 5 MB). Raw BVN/NIN is never stored, only a masked string and an HMAC hash. Disbursement is gated by `require_kyc_approved`; unverified users are tier 0 with zero limits.
-- **Audit log.** Sensitive actions are recorded with PII/secret redaction; security rejections are written on an independent session so rollbacks cannot erase them.
-- **Errors.** Validation errors return `{"detail": [{"type", "loc", "msg"}]}` only; `input` and `ctx` are stripped so passwords, IDs and selfies are never echoed.
+- **Ports and adapters.** Third parties sit behind small interfaces in `app/ports` (`EmailProvider`, `VerificationProvider`). Adapters in `app/adapters` implement them for Resend and Dojah, and a region router picks the KYC adapter from the user's country. Core services never import a vendor SDK.
+- **Layers.** `app/api/v1` (routes and auth/rate-limit dependencies) → `app/services` (business rules) → `app/models` (SQLAlchemy). `app/schemas` is the OpenAPI contract.
+- **Audit log.** Sensitive actions are written to `audit_logs` with automatic redaction of BVN/NIN, OTPs, passwords, tokens and secrets. Security rejections (failed login, denied admin access) use an independent session so request rollbacks cannot erase them. `actor_id` is `ON DELETE SET NULL` with an `actor_type` snapshot, so history survives user deletion.
+- **No plaintext secrets.** Passwords use Argon2id. Tokens use 256-bit random values stored only as SHA-256 digests. Sign-in runs a dummy hash for unknown emails to equalize timing.
+
+## Tool choices and why
+
+| Capability | Choice | Why |
+| :--- | :--- | :--- |
+| Language and framework | Python 3.12 + FastAPI | Native OpenAPI 3.1 generation (separate frontend and mobile teams build against the spec), strict Pydantic v2 validation, clean dependency-injection guards (`CurrentUser`, `VerifiedEmailUser`, `KycApprovedUser`). |
+| Database, ORM, migrations | PostgreSQL + SQLAlchemy 2 + Alembic | ACID transactions, row locks (`SELECT ... FOR UPDATE`), `BIGINT` minor units, JSONB audit details, and database `CHECK`/partial `UNIQUE` constraints that keep money and KYC invariants true under concurrency. |
+| Password hashing | `pwdlib[argon2]` (Argon2id) | Maintained replacement for `passlib`. Argon2id is memory-hard and avoids bcrypt's 72-byte truncation. |
+| JWT | `PyJWT` | Maintained RFC 7519 library, replacing the unmaintained `python-jose`, with strict subject and type validation. |
+| HTTP client | `httpx2` | One timeout-enforced client for outbound calls and for `TestClient`, instead of several overlapping HTTP libraries. |
+| Email | Resend (verified domain) | Free tier, called over HTTPS (free hosts often block SMTP), native `Idempotency-Key`, and a clear split between retryable and permanent errors. Behind the `EmailProvider` port. |
+| KYC (Nigeria) | Dojah sandbox | Free sandbox with BVN, NIN and ML liveness endpoints. Behind `VerificationProvider` and the region router. |
+| File upload parsing | `python-multipart` | Needed by FastAPI for multipart uploads. Clients upload the selfie natively (no base64, about 33% smaller) and the server enforces a 5 MB cap and file-signature check before spending a provider call. |
+| Rate limiting | In-house sliding-window limiter | Thread-safe, per IP or per user, with `Retry-After`. Avoids an extra dependency for a single-instance free-tier deployment. Trade-off in limitations below. |
+| Background work | FastAPI `BackgroundTasks` + `APScheduler` | Free hosts have no free worker or Redis tier, so email dispatch, retries and pay-cycle jobs run inside one deployment. |
+| Tests | `pytest` + real PostgreSQL test database | Exercises real constraints, indexes and transactions instead of hiding bugs behind mocks or SQLite differences. |
 
 ## Known limitations and trade-offs
 
-- **Registration reveals existing emails.** `POST /auth/register` returns `409` for an existing email (and hashes the password only after that check, so timing differs too). Production would instead email the existing owner and return the same response.
-- **Rate limits are per process.** Counters are in memory, reset on restart, and each worker has its own. Production would use Redis. Public auth routes are limited per IP; authenticated KYC routes are limited per user.
-- **KYC is passive.** Liveness is a single-image ML check; the selfie is not matched against the BVN/NIN photo and there is no active challenge. KYC is synchronous, so there is no KYC webhook or OTP step.
+- **Registration reveals existing emails.** `POST /auth/register` returns `409` for an existing email, and the password is hashed only after that check, so timing differs too. Production would instead email the existing owner and return the same response. Other public routes (`resend-verification`, `forgot-password`, `login`) are non-enumerating.
+- **Rate limits are per process.** Counters are in memory, reset on restart, and each worker has its own (4 workers means 4x the real limit). Production would use Redis.
+- **KYC is passive.** Liveness is a single-image ML check. The selfie is not matched against the BVN/NIN photo and there is no active challenge (blink, turn head). KYC is synchronous, so there is no KYC webhook or OTP step.
 - **HEIC uploads are rejected** (`415`); mobile clients should send JPEG or PNG.
-- **KYC adapter tests use mocked Dojah responses.** Sandbox verification of real response shapes is still to be confirmed (update this line once done).
-
-## Documentation
-
-| File | Contents |
-| :--- | :--- |
-| [docs/04](docs/04-api-endpoints-and-build-roadmap.md) | Endpoint list and build roadmap |
-| [docs/05](docs/05-api-docs-and-writeup-notes.md) | Client contract notes, env vars, deployment, tool-choice writeup |
-| [docs/06](docs/06-auth-deep-dive-and-defense.md) | Auth design and defense notes |
+- **Dojah adapter tests use mocked responses.** The BVN lookup, NIN lookup and liveness check were also each verified manually against the Dojah sandbox.

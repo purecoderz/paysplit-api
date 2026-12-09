@@ -427,6 +427,21 @@ def login_user(
         )
         raise _invalid_credentials()
 
+    if not user.is_email_verified:
+        log_security_event(
+            actor_type=user.role,
+            actor_id=user.id,
+            action="auth.login_failed",
+            entity_type="user",
+            entity_id=user.id,
+            ip_address=ip_address,
+            details={"reason": "email_unverified"},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address before logging in.",
+        )
+
     if require_admin_role and not user.is_admin:
         log_security_event(
             actor_type=user.role,

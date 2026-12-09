@@ -114,9 +114,22 @@ def test_otp_code_burns_after_five_wrong_attempts(
 
 
 def test_login_me_refresh_rotation_and_logout(
-    client: TestClient, db: Session
+    client: TestClient, db: Session, email_box: InMemoryEmailProvider
 ) -> None:
     _register(client, email="grace@example.com")
+
+    unverified_resp = client.post(
+        "/api/v1/auth/login",
+        json={"email": "grace@example.com", "password": "StrongPass123!"},
+    )
+    assert unverified_resp.status_code == 403
+
+    verify_code = _extract_otp_code(email_box.sent[0].text)
+    verify_resp = client.post(
+        "/api/v1/auth/verify-email",
+        json={"email": "grace@example.com", "code": verify_code},
+    )
+    assert verify_resp.status_code == 200
 
     bad_pw_resp = client.post(
         "/api/v1/auth/login",
@@ -133,7 +146,7 @@ def test_login_me_refresh_rotation_and_logout(
     failed_logs = db.scalars(
         select(AuditLog).where(AuditLog.action == "auth.login_failed")
     ).all()
-    assert len(failed_logs) == 2
+    assert len(failed_logs) == 3
 
     login_resp = client.post(
         "/api/v1/auth/login",
@@ -179,6 +192,14 @@ def test_forgot_and_reset_password_otp_revokes_active_sessions(
     client: TestClient, email_box: InMemoryEmailProvider
 ) -> None:
     _register(client, email="turing@example.com")
+    verify_code = _extract_otp_code(email_box.sent[0].text)
+    assert (
+        client.post(
+            "/api/v1/auth/verify-email",
+            json={"email": "turing@example.com", "code": verify_code},
+        ).status_code
+        == 200
+    )
     email_box.sent.clear()
 
     login_resp = client.post(
@@ -273,9 +294,17 @@ def test_seed_admin_script_is_idempotent_and_logs_in(
 
 
 def test_multi_device_logout_and_stolen_refresh_reuse_lockdown(
-    client: TestClient, db: Session
+    client: TestClient, db: Session, email_box: InMemoryEmailProvider
 ) -> None:
     _register(client, email="multi@example.com")
+    verify_code = _extract_otp_code(email_box.sent[0].text)
+    assert (
+        client.post(
+            "/api/v1/auth/verify-email",
+            json={"email": "multi@example.com", "code": verify_code},
+        ).status_code
+        == 200
+    )
 
     phone_login = client.post(
         "/api/v1/auth/login",

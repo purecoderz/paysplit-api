@@ -14,6 +14,14 @@ from app.models.ledger import (
 )
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
 from app.models.salary_inflow import SalaryInflow, SalaryInflowStatus
+from app.models.split_execution import (
+    SplitAllocation,
+    SplitAllocationStatus,
+    SplitDestinationType,
+    SplitExecution,
+    SplitExecutionStatus,
+    SplitTriggerType,
+)
 from app.models.split_rule import SplitRule, SplitRuleMethod, SplitRuleStatus
 from app.models.user import KycStatus, User, UserRole
 from app.models.wallet import Wallet, WalletCategory
@@ -40,9 +48,15 @@ __all__ = [
     "SalaryAccountStatus",
     "SalaryInflow",
     "SalaryInflowStatus",
+    "SplitAllocation",
+    "SplitAllocationStatus",
+    "SplitDestinationType",
+    "SplitExecution",
+    "SplitExecutionStatus",
     "SplitRule",
     "SplitRuleMethod",
     "SplitRuleStatus",
+    "SplitTriggerType",
     "TokenType",
     "USER_ACCOUNT_TYPES",
     "User",

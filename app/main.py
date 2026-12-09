@@ -14,6 +14,7 @@ from app.api.v1.beneficiaries import router as beneficiaries_router
 from app.api.v1.kyc import router as kyc_router
 from app.api.v1.salary_account import router as salary_account_router
 from app.api.v1.split_rules import router as split_rules_router
+from app.api.v1.splits import router as splits_router
 from app.api.v1.users import router as users_router
 from app.api.v1.wallets import router as wallets_router
 from app.api.v1.webhooks import router as webhooks_router
@@ -58,7 +59,7 @@ async def request_validation_exception_handler(
         for err in exc.errors()
     ]
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={"detail": sanitized},
     )
 
@@ -71,6 +72,7 @@ app.include_router(banks_router, prefix="/api/v1")
 app.include_router(wallets_router, prefix="/api/v1")
 app.include_router(beneficiaries_router, prefix="/api/v1")
 app.include_router(split_rules_router, prefix="/api/v1")
+app.include_router(splits_router, prefix="/api/v1")
 app.include_router(webhooks_router, prefix="/api/v1")
 
 

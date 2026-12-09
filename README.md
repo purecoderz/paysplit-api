@@ -3,12 +3,12 @@
 Backend for PaySplit, a salary splitter: incoming salary is routed automatically into savings and transfers to other people by rules the user defines. This repository is the API and engine consumed by separate web and mobile clients.
 
 > **Status: work in progress.**
-> **Implemented:** authentication, user profile and tier limits, Nigerian KYC (BVN/NIN + liveness via the Dojah sandbox), audit log, transactional email, double-entry ledger core.
-> **Not yet built:** wallets, beneficiaries, split rules and engine, payments, scheduler, admin API, dashboard, statements.
+> **Implemented:** authentication (with email-verification gate on login), user profile and tier limits, Nigerian KYC (BVN/NIN + liveness via the Dojah sandbox), audit log, transactional email, double-entry ledger core, wallets, beneficiaries, split rules, Paystack adapter (`PaymentProvider`), dedicated salary account (DVA) provisioning, HMAC-verified pay-in webhooks, and the split engine (auto-split on confirmed pay-in, manual `Run Now` + preview, and immutable execution snapshots).
+> **Not yet built:** outbound transfers and reconciliation, scheduler, admin API, dashboard, statements.
 
 ## Stack
 
-Python 3.12 · FastAPI · PostgreSQL · SQLAlchemy 2 · Alembic · Pydantic v2 · Argon2id · PyJWT · httpx2 · Resend (email) · Dojah sandbox (KYC) · pytest.
+Python 3.12 · FastAPI · PostgreSQL · SQLAlchemy 2 · Alembic · Pydantic v2 · Argon2id · PyJWT · httpx2 · Resend (email) · Dojah sandbox (KYC) · Paystack sandbox (payments) · pytest.
 
 ## Setup
 
@@ -32,6 +32,11 @@ cp .env.example .env        # then fill in the values
 | `DOJAH_APP_ID` | KYC | `""` | Dojah Application ID (`AppId` header). |
 | `DOJAH_SECRET_KEY` | KYC | `""` | Dojah secret key (`Authorization` header, raw, no `Bearer`). |
 | `DOJAH_BASE_URL` | No | `https://sandbox.dojah.io` | Sandbox host; live is `https://api.dojah.io`. |
+| `PAYSTACK_SECRET_KEY` | Payments | `""` | Paystack secret key (`sk_test_...` for sandbox). |
+| `PAYSTACK_BASE_URL` | No | `https://api.paystack.co` | Paystack API base URL. |
+| `PAYSTACK_WEBHOOK_SECRET` | No | `""` | Optional webhook HMAC-SHA512 secret override; falls back to `PAYSTACK_SECRET_KEY`. |
+| `PAYSTACK_PREFERRED_BANK` | No | `test-bank` | Preferred DVA bank slug (`test-bank` in sandbox; e.g. `wema-bank` / `titan-paystack` in live). |
+| `PAYSTACK_ALLOW_SANDBOX_DVA_FALLBACK` | No | `false` | Explicit opt-in for Paystack Starter/Test accounts that return `403 feature_unavailable` on `/dedicated_account`. Only ever active on `sk_test_` keys; strictly blocked on `sk_live_`. |
 | `ALGORITHM` | No | `HS256` | JWT algorithm (`HS256`/`HS384`/`HS512`). |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `30` | Access token lifetime. |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | No | `7` | Refresh token lifetime. |
@@ -80,6 +85,12 @@ Auth is `Authorization: Bearer <access_token>`. Request bodies are JSON, except 
 | Auth | `POST /auth/register`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`; `GET /auth/me` |
 | Profile | `GET /users/me`; `PUT` and `PATCH /users/me/profile`; `PUT /users/me/salary-day` |
 | KYC | `GET /kyc/requirements`, `GET /kyc/status`, `POST /kyc/identity`, `POST /kyc/liveness` |
+| Salary Account | `POST /salary-account/provision` (KYC-gated), `GET /salary-account` |
+| Wallets | `POST /wallets`, `GET /wallets`, `GET /wallets/{id}`, `PATCH /wallets/{id}`, `DELETE /wallets/{id}` |
+| Beneficiaries & Banks | `GET /banks`, `POST /beneficiaries/resolve-account`, `POST /beneficiaries`, `GET /beneficiaries`, `GET /beneficiaries/{id}`, `PATCH /beneficiaries/{id}`, `DELETE /beneficiaries/{id}` |
+| Split Rules | `POST /split-rules`, `GET /split-rules`, `GET /split-rules/{id}`, `PATCH /split-rules/{id}`, `DELETE /split-rules/{id}`, `POST /split-rules/{id}/activate`, `/pause`, `/resume` |
+| Splits | `POST /splits/run-now/preview` (KYC-gated), `POST /splits/run-now` (KYC-gated + `Idempotency-Key`), `GET /splits`, `GET /splits/{id}` |
+| Webhooks | `POST /webhooks/payments/{provider}` (HMAC-SHA512 verified, idempotent) |
 | System | `GET /health` |
 
 Contract notes for client teams:
@@ -125,7 +136,7 @@ KYC abuse protection:
 
 ## Architecture
 
-- **Ports and adapters.** Third parties sit behind small interfaces in `app/ports` (`EmailProvider`, `VerificationProvider`). Adapters in `app/adapters` implement them for Resend and Dojah, and a region router picks the KYC adapter from the user's country. Core services never import a vendor SDK.
+- **Ports and adapters.** Third parties sit behind small interfaces in `app/ports` (`EmailProvider`, `VerificationProvider`, `PaymentProvider`). Adapters in `app/adapters` implement them for Resend, Dojah, and Paystack, and a region router picks the KYC adapter from the user's country. Core services never import a vendor SDK.
 - **Layers.** `app/api/v1` (routes and auth/rate-limit dependencies) → `app/services` (business rules) → `app/models` (SQLAlchemy). `app/schemas` is the OpenAPI contract.
 - **Double-entry ledger.** `ledger_accounts`, `ledger_journal_entries` and `ledger_postings` store all money movements in `BIGINT` minor units (kobo) with explicit ISO-4217 currency. Balances are always derived from postings, never stored in place. Postgres triggers enforce append-only immutability (`BEFORE UPDATE OR DELETE` blocked) and commit-time balance (`SUM(debits) == SUM(credits)` with matching currency). `post_transaction()` locks all involved accounts `FOR UPDATE` in ascending UUID order, automatically blocks overdrafts on user liability accounts (`user_salary`, `user_wallet`, `transfer_in_transit`), and handles idempotent replays via `PostResult(entry, created)`. Failed transfers are reversed with a new compensating entry linked via `reverses_journal_entry_id` (partial unique index enforces at-most-once reversal).
 - **Audit log.** Sensitive actions are written to `audit_logs` with automatic redaction of BVN/NIN, OTPs, passwords, tokens and secrets. Security rejections (failed login, denied admin access) use an independent session so request rollbacks cannot erase them. `actor_id` is `ON DELETE SET NULL` with an `actor_type` snapshot, so history survives user deletion.
@@ -142,6 +153,7 @@ KYC abuse protection:
 | HTTP client | `httpx2` | One timeout-enforced client for outbound calls and for `TestClient`, instead of several overlapping HTTP libraries. |
 | Email | Resend (verified domain) | Free tier, called over HTTPS (free hosts often block SMTP), native `Idempotency-Key`, and a clear split between retryable and permanent errors. Behind the `EmailProvider` port. |
 | KYC (Nigeria) | Dojah sandbox | Free sandbox with BVN, NIN and ML liveness endpoints. Behind `VerificationProvider` and the region router. |
+| Payments (Nigeria) | Paystack sandbox | Nigerian bank list, account name resolution, DVA provisioning, HMAC-SHA512 webhooks, and outbound transfers. Behind `PaymentProvider`. |
 | File upload parsing | `python-multipart` | Needed by FastAPI for multipart uploads. Clients upload the selfie natively (no base64, about 33% smaller) and the server enforces a 5 MB cap and file-signature check before spending a provider call. |
 | Rate limiting | In-house sliding-window limiter | Thread-safe, per IP or per user, with `Retry-After`. Avoids an extra dependency for a single-instance free-tier deployment. Trade-off in limitations below. |
 | Background work | FastAPI `BackgroundTasks` + `APScheduler` | Free hosts have no free worker or Redis tier, so email dispatch, retries and pay-cycle jobs run inside one deployment. |
@@ -154,3 +166,4 @@ KYC abuse protection:
 - **KYC is passive.** Liveness is a single-image ML check. The selfie is not matched against the BVN/NIN photo and there is no active challenge (blink, turn head). KYC is synchronous, so there is no KYC webhook or OTP step.
 - **HEIC uploads are rejected** (`415`); mobile clients should send JPEG or PNG.
 - **Dojah adapter tests use mocked responses.** The BVN lookup, NIN lookup and liveness check were also each verified manually against the Dojah sandbox.
+- **Paystack Dedicated NUBAN on Starter/Test accounts.** Paystack Starter/Test accounts return `403 code=feature_unavailable` (`"Dedicated NUBAN is not available for your business"`) on `POST /dedicated_account` even when `POST /customer` succeeds. `PaystackPaymentProvider.create_virtual_account()` always calls real `POST /customer` first and attempts `POST /dedicated_account`; only when `feature_unavailable` is returned **and** `PAYSTACK_ALLOW_SANDBOX_DVA_FALLBACK=true` **and** `PAYSTACK_SECRET_KEY` starts with `sk_test_` does it fall back to a deterministic 10-digit sandbox NUBAN (`Paystack Test Bank`, `test-bank`). This fallback is strictly disabled on `sk_live_` keys. Local signed pay-in webhooks can be tested with `python -m app.scripts.simulate_payin_webhook --account-number <nuban>`.

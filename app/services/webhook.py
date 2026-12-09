@@ -26,6 +26,7 @@ from app.services.ledger import (
     get_or_create_system_account,
     post_transaction,
 )
+from app.services.split_engine import execute_auto_split_for_inflow
 
 
 def _compute_pay_cycle(confirmed_at: datetime, user_timezone: str | None) -> str:
@@ -248,7 +249,7 @@ def process_payment_webhook(
     db.commit()
     db.refresh(inflow)
 
-    # Stage 4 hook: trigger automatic split execution for `inflow` here.
+    execute_auto_split_for_inflow(db, inflow_id=inflow.id, ip_address=ip_address)
 
     return WebhookAckResponse(
         status="processed",

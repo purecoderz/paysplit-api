@@ -2,9 +2,9 @@
 
 Backend for PaySplit, a salary splitter: incoming salary is routed automatically into savings and transfers to other people by rules the user defines. This repository is the API and engine consumed by separate web and mobile clients.
 
-> **Status: work in progress.**
-> **Implemented:** authentication (with email-verification gate on login), user profile and tier limits, Nigerian KYC (BVN/NIN + liveness via the Dojah sandbox), audit log, transactional email, double-entry ledger core, wallets, beneficiaries, split rules, Paystack adapter (`PaymentProvider`), dedicated salary account (DVA) provisioning, HMAC-verified pay-in webhooks, and the split engine (auto-split on confirmed pay-in, manual `Run Now` + preview, and immutable execution snapshots).
-> **Not yet built:** outbound transfers and reconciliation, scheduler, admin API, dashboard, statements.
+> **Status: feature-complete (pre-deployment).**
+> **Implemented:** authentication (with email-verification gate on login), user profile and tier limits, Nigerian KYC (BVN/NIN + liveness via the Dojah sandbox), audit log, double-entry ledger core, wallets, beneficiaries, split rules, Paystack adapter (`PaymentProvider`), dedicated salary account (DVA) provisioning, HMAC-verified pay-in & transfer webhooks, split engine (auto-split on confirmed pay-in, manual `Run Now` + preview, immutable execution snapshots), outbound transfers with reconcile-before-retry & `APScheduler`, Admin RBAC API (including test pay-ins and reconciliation), Dashboard, ledger-backed Transaction History & Receipts (JSON/PDF), reconciled CSV/PDF Statements, and post-commit deduped transactional emails via Resend.
+> **Next:** Stage 8 — production deployment (OCI + Caddy HTTPS), OpenAPI/Postman export, final secret scan, and demo.
 
 ## Stack
 
@@ -90,6 +90,9 @@ Auth is `Authorization: Bearer <access_token>`. Request bodies are JSON, except 
 | Beneficiaries & Banks | `GET /banks`, `POST /beneficiaries/resolve-account`, `POST /beneficiaries`, `GET /beneficiaries`, `GET /beneficiaries/{id}`, `PATCH /beneficiaries/{id}`, `DELETE /beneficiaries/{id}` |
 | Split Rules | `POST /split-rules`, `GET /split-rules`, `GET /split-rules/{id}`, `PATCH /split-rules/{id}`, `DELETE /split-rules/{id}`, `POST /split-rules/{id}/activate`, `/pause`, `/resume` |
 | Splits | `POST /splits/run-now/preview` (KYC-gated), `POST /splits/run-now` (KYC-gated + `Idempotency-Key`), `GET /splits`, `GET /splits/{id}` |
+| Dashboard | `GET /dashboard` (separated salary received, successful allocations, wallet balances, remaining collection, in-transit) |
+| Transactions & Statements | `GET /transactions`, `GET /transactions/{id}`, `GET /transactions/{id}/receipt` (`format=pdf\|json`; `409` if non-completed), `GET /statements` (`format=csv\|pdf`, ledger-reconciled) |
+| Admin | `POST /admin/auth/login`, `GET`/`PATCH /admin/me`, `GET /admin/overview`, `GET /admin/users`, `GET /admin/users/{id}`, `GET /admin/salary-transactions`, `POST /admin/pay-ins` (`Idempotency-Key`), `GET /admin/pay-ins`, `GET /admin/reconciliation`, `POST /admin/reconciliation/run` |
 | Webhooks | `POST /webhooks/payments/{provider}` (HMAC-SHA512 verified, idempotent) |
 | System | `GET /health` |
 

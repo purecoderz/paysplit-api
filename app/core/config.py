@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     PAYSTACK_WEBHOOK_SECRET: str = Field(default="", repr=False)
     PAYSTACK_PREFERRED_BANK: str = "test-bank"
     PAYSTACK_ALLOW_SANDBOX_DVA_FALLBACK: bool = False
+    PAYSTACK_ALLOW_SANDBOX_TRANSFER_FALLBACK: bool = False
+
+    TRANSFER_MAX_RETRIES: int = 3
+    TRANSFER_RETRY_BASE_SECONDS: int = 30
+    TRANSFER_STALE_PENDING_SECONDS: int = 300
+    SCHEDULER_ENABLED: bool = True
+    RECONCILIATION_INTERVAL_SECONDS: int = 60
 
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = Field(default="", repr=False)

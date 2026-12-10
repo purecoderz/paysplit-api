@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from app.api.deps import DbSession, PaymentProviderDep
 from app.schemas.salary_account import WebhookAckResponse
@@ -18,9 +20,14 @@ async def receive_payment_webhook(
     request: Request,
     db: DbSession,
     payment_provider: PaymentProviderDep,
-) -> WebhookAckResponse:
-    raw_body = await request.body()
-    return webhook_service.process_payment_webhook(
+) -> WebhookAckResponse | Response:
+    try:
+        raw_body = await request.body()
+    except ClientDisconnect:
+        return Response(status_code=499)
+
+    return await run_in_threadpool(
+        webhook_service.process_payment_webhook,
         db,
         provider_name=provider,
         headers=request.headers,

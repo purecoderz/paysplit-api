@@ -3,8 +3,14 @@ import uuid
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import KycApprovedUser, VerifiedEmailUser, get_client_ip
+from app.api.deps import (
+    KycApprovedUser,
+    VerifiedEmailUser,
+    get_client_ip,
+    get_payment_provider,
+)
 from app.core.database import get_db
+from app.ports.payments import PaymentProvider
 from app.schemas.split import (
     SplitExecutionListResponse,
     SplitExecutionResponse,
@@ -17,6 +23,7 @@ from app.services.split_engine import (
     list_split_executions,
     preview_manual_split,
 )
+from app.services.transfers import dispatch_pending_transfers_for_execution
 
 router = APIRouter(prefix="/splits", tags=["Splits"])
 
@@ -42,13 +49,22 @@ def run_now_execute_route(
     current_user: KycApprovedUser,
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
     db: Session = Depends(get_db),
+    payment_provider: PaymentProvider = Depends(get_payment_provider),
 ):
-    return execute_manual_split(
+    ip_address = get_client_ip(request)
+    execution = execute_manual_split(
         db,
         user=current_user,
         idempotency_key=idempotency_key,
-        ip_address=get_client_ip(request),
+        ip_address=ip_address,
     )
+    dispatch_pending_transfers_for_execution(
+        db,
+        execution_id=execution.id,
+        payment_provider=payment_provider,
+        ip_address=ip_address,
+    )
+    return get_split_execution(db, user=current_user, execution_id=execution.id)
 
 
 @router.get("", response_model=SplitExecutionListResponse)

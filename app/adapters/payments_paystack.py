@@ -10,9 +10,13 @@ import httpx2
 from app.core.config import settings
 from app.ports.payments import (
     BankInfo,
+    NormalizedTransferResult,
     NormalizedWebhookEvent,
     PaymentProviderError,
     ResolvedAccountInfo,
+    SignedWebhookPayload,
+    TransferRecipientResult,
+    TransferStatus,
     VirtualAccountResult,
     WebhookEventKind,
     WebhookPayloadError,
@@ -79,6 +83,17 @@ def _derive_sandbox_nuban(customer_code: str) -> str:
     return f"99{suffix:08d}"
 
 
+def _normalize_paystack_transfer_status(raw_status: Any) -> TransferStatus:
+    val = str(raw_status or "").strip().lower()
+    if val == "success":
+        return TransferStatus.SUCCESS
+    if val == "reversed":
+        return TransferStatus.REVERSED
+    if val in {"failed", "abandoned", "rejected"}:
+        return TransferStatus.FAILED
+    return TransferStatus.PENDING
+
+
 class PaystackPaymentProvider:
     provider_name = "paystack"
 
@@ -90,6 +105,7 @@ class PaystackPaymentProvider:
         webhook_secret: str | None = None,
         preferred_bank: str | None = None,
         allow_sandbox_dva_fallback: bool | None = None,
+        allow_sandbox_transfer_fallback: bool | None = None,
         timeout: float = 15.0,
         client: httpx2.Client | None = None,
     ) -> None:
@@ -114,6 +130,11 @@ class PaystackPaymentProvider:
             settings.PAYSTACK_ALLOW_SANDBOX_DVA_FALLBACK
             if allow_sandbox_dva_fallback is None
             else allow_sandbox_dva_fallback
+        )
+        self._allow_sandbox_transfer_fallback = (
+            settings.PAYSTACK_ALLOW_SANDBOX_TRANSFER_FALLBACK
+            if allow_sandbox_transfer_fallback is None
+            else allow_sandbox_transfer_fallback
         )
         self._timeout = timeout
         self._client = client
@@ -340,6 +361,152 @@ class PaystackPaymentProvider:
             account_name=account_name,
         )
 
+    def create_transfer_recipient(
+        self,
+        *,
+        name: str,
+        bank_code: str,
+        account_number: str,
+        currency: str = "NGN",
+    ) -> TransferRecipientResult:
+        body = self._request(
+            "POST",
+            "/transferrecipient",
+            json_body={
+                "type": "nuban",
+                "name": name.strip(),
+                "account_number": account_number.strip(),
+                "bank_code": bank_code.strip(),
+                "currency": currency.strip().upper(),
+            },
+        )
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise PaymentProviderError(
+                "Paystack transfer recipient response missing data.", retryable=False
+            )
+        recipient_code = str(data.get("recipient_code") or "").strip()
+        if not recipient_code:
+            raise PaymentProviderError(
+                "Paystack transfer recipient response missing recipient_code.",
+                retryable=False,
+            )
+        details = data.get("details") if isinstance(data.get("details"), dict) else {}
+        account_name = str(details.get("account_name") or "").strip() or None
+        return TransferRecipientResult(
+            provider=self.provider_name,
+            recipient_code=recipient_code,
+            account_name=account_name,
+        )
+
+    def initiate_transfer(
+        self,
+        *,
+        recipient_code: str,
+        amount_minor: int,
+        currency: str,
+        idempotency_key: str,
+        reason: str | None = None,
+    ) -> NormalizedTransferResult:
+        payload: dict[str, Any] = {
+            "source": "balance",
+            "amount": amount_minor,
+            "recipient": recipient_code.strip(),
+            "reference": idempotency_key.strip(),
+            "currency": currency.strip().upper(),
+        }
+        if reason and reason.strip():
+            payload["reason"] = reason.strip()[:100]
+
+        try:
+            body = self._request("POST", "/transfer", json_body=payload)
+        except PaymentProviderError as exc:
+            if (
+                self._allow_sandbox_transfer_fallback
+                and self._secret_key.startswith("sk_test_")
+                and (
+                    exc.provider_code == "feature_unavailable"
+                    or "starter business" in str(exc).lower()
+                )
+            ):
+                return NormalizedTransferResult(
+                    provider=self.provider_name,
+                    idempotency_key=idempotency_key,
+                    status=TransferStatus.PENDING,
+                    provider_transfer_code=f"TRF_sandbox_{idempotency_key[-10:]}",
+                    provider_reference=idempotency_key,
+                    amount_minor=amount_minor,
+                    currency=currency.strip().upper(),
+                )
+            raise
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise PaymentProviderError(
+                "Paystack transfer response missing data.", retryable=True
+            )
+        status_norm = _normalize_paystack_transfer_status(data.get("status"))
+        transfer_code = str(data.get("transfer_code") or "").strip() or None
+        provider_ref = str(data.get("reference") or idempotency_key).strip()
+        resp_currency = str(data.get("currency") or currency).strip().upper()
+        resp_amount = data.get("amount")
+        amount_val = (
+            resp_amount
+            if isinstance(resp_amount, int) and not isinstance(resp_amount, bool)
+            else amount_minor
+        )
+        failure_reason = str(data.get("reason") or "").strip() or None
+        return NormalizedTransferResult(
+            provider=self.provider_name,
+            idempotency_key=idempotency_key,
+            status=status_norm,
+            provider_transfer_code=transfer_code,
+            provider_reference=provider_ref,
+            amount_minor=amount_val,
+            currency=resp_currency,
+            failure_reason=failure_reason if status_norm in {TransferStatus.FAILED, TransferStatus.REVERSED} else None,
+        )
+
+    def get_transfer_status(
+        self, *, idempotency_key: str
+    ) -> NormalizedTransferResult:
+        try:
+            body = self._request("GET", f"/transfer/verify/{idempotency_key.strip()}")
+        except PaymentProviderError as exc:
+            if exc.status_code == 404:
+                return NormalizedTransferResult(
+                    provider=self.provider_name,
+                    idempotency_key=idempotency_key,
+                    status=TransferStatus.NOT_FOUND,
+                )
+            raise
+
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise PaymentProviderError(
+                "Paystack transfer verify response missing data.", retryable=True
+            )
+        status_norm = _normalize_paystack_transfer_status(data.get("status"))
+        transfer_code = str(data.get("transfer_code") or "").strip() or None
+        provider_ref = str(data.get("reference") or idempotency_key).strip()
+        resp_currency = str(data.get("currency") or "").strip().upper() or None
+        resp_amount = data.get("amount")
+        amount_val = (
+            resp_amount
+            if isinstance(resp_amount, int) and not isinstance(resp_amount, bool)
+            else None
+        )
+        failure_reason = str(data.get("reason") or "").strip() or None
+        return NormalizedTransferResult(
+            provider=self.provider_name,
+            idempotency_key=idempotency_key,
+            status=status_norm,
+            provider_transfer_code=transfer_code,
+            provider_reference=provider_ref,
+            amount_minor=amount_val,
+            currency=resp_currency,
+            failure_reason=failure_reason if status_norm in {TransferStatus.FAILED, TransferStatus.REVERSED} else None,
+        )
+
     def verify_and_parse_webhook(
         self, *, headers: Mapping[str, str], raw_body: bytes
     ) -> NormalizedWebhookEvent:
@@ -437,10 +604,94 @@ class PaystackPaymentProvider:
                     is_admin_test=is_admin_test,
                 )
 
+        if event_type in {"transfer.success", "transfer.failed", "transfer.reversed"}:
+            reference = str(data.get("reference") or "").strip()
+            if not reference:
+                raise WebhookPayloadError(
+                    "Transfer webhook missing reference."
+                )
+            transfer_code = str(data.get("transfer_code") or "").strip() or None
+            currency = str(data.get("currency") or "").strip().upper() or None
+            raw_amount = data.get("amount")
+            amount_minor = (
+                raw_amount
+                if isinstance(raw_amount, int) and not isinstance(raw_amount, bool) and raw_amount > 0
+                else None
+            )
+            failure_reason = (
+                str(data.get("reason") or data.get("failures") or "").strip() or None
+            )
+            kind_map = {
+                "transfer.success": WebhookEventKind.TRANSFER_SUCCESS,
+                "transfer.failed": WebhookEventKind.TRANSFER_FAILED,
+                "transfer.reversed": WebhookEventKind.TRANSFER_REVERSED,
+            }
+            return NormalizedWebhookEvent(
+                provider=self.provider_name,
+                provider_event_id=provider_event_id,
+                event_type=event_type,
+                kind=kind_map[event_type],
+                raw_payload=payload,
+                provider_reference=reference,
+                amount_minor=amount_minor,
+                currency=currency,
+                transfer_code=transfer_code,
+                failure_reason=failure_reason,
+            )
+
         return NormalizedWebhookEvent(
             provider=self.provider_name,
             provider_event_id=provider_event_id,
             event_type=event_type,
             kind=WebhookEventKind.IGNORED,
             raw_payload=payload,
+        )
+
+    def build_test_payin_webhook(
+        self,
+        *,
+        account_number: str,
+        amount_minor: int,
+        currency: str,
+        reference: str,
+        customer_email: str,
+        paid_at: datetime | None = None,
+    ) -> SignedWebhookPayload:
+        if not self._secret_key.startswith("sk_test_"):
+            raise PaymentProviderError(
+                "Test pay-in simulation is only permitted with Paystack test keys (sk_test_).",
+                retryable=False,
+                status_code=403,
+            )
+        if not self._webhook_secret:
+            raise PaymentProviderError(
+                "Paystack webhook secret is not configured.",
+                retryable=False,
+                status_code=500,
+            )
+        timestamp = (paid_at or datetime.now(UTC)).isoformat()
+        payload = {
+            "event": "charge.success",
+            "data": {
+                "status": "success",
+                "reference": reference,
+                "amount": amount_minor,
+                "fees": 0,
+                "currency": currency.strip().upper(),
+                "channel": "dedicated_nuban",
+                "paid_at": timestamp,
+                "customer": {"email": customer_email},
+                "authorization": {
+                    "channel": "dedicated_nuban",
+                    "receiver_bank_account_number": account_number,
+                },
+            },
+        }
+        raw_body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        signature = hmac.new(
+            self._webhook_secret.encode("utf-8"), raw_body, hashlib.sha512
+        ).hexdigest()
+        return SignedWebhookPayload(
+            headers={"x-paystack-signature": signature},
+            raw_body=raw_body,
         )

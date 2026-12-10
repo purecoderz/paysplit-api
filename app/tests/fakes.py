@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from datetime import datetime
 import hashlib
 import hmac
 import uuid
@@ -8,9 +9,13 @@ from app.models.kyc_verification import KycIdType, KycStageStatus
 from app.ports.email import EmailMessage
 from app.ports.payments import (
     BankInfo,
+    NormalizedTransferResult,
     NormalizedWebhookEvent,
     PaymentProviderError,
     ResolvedAccountInfo,
+    SignedWebhookPayload,
+    TransferRecipientResult,
+    TransferStatus,
     VirtualAccountResult,
 )
 from app.ports.verification import (
@@ -94,6 +99,11 @@ class FakePaymentProvider:
     def __init__(self) -> None:
         self.provision_calls: int = 0
         self._account_seq: int = 9000000000
+        self.transfer_calls: list[str] = []
+        self.status_calls: list[str] = []
+        self.transfers: dict[str, NormalizedTransferResult] = {}
+        self.next_initiate_error: PaymentProviderError | None = None
+        self.default_initiate_status: TransferStatus = TransferStatus.PENDING
         self._parser = PaystackPaymentProvider(
             secret_key="sk_test_unused",
             webhook_secret=self.WEBHOOK_SECRET,
@@ -147,9 +157,82 @@ class FakePaymentProvider:
             account_name="ADA LOVELACE",
         )
 
+    def create_transfer_recipient(
+        self,
+        *,
+        name: str,
+        bank_code: str,
+        account_number: str,
+        currency: str = "NGN",
+    ) -> TransferRecipientResult:
+        return TransferRecipientResult(
+            provider=self.provider_name,
+            recipient_code=f"RCP_{bank_code}_{account_number[-4:]}",
+            account_name=name.upper(),
+        )
+
+    def initiate_transfer(
+        self,
+        *,
+        recipient_code: str,
+        amount_minor: int,
+        currency: str,
+        idempotency_key: str,
+        reason: str | None = None,
+    ) -> NormalizedTransferResult:
+        self.transfer_calls.append(idempotency_key)
+        if self.next_initiate_error is not None:
+            err = self.next_initiate_error
+            self.next_initiate_error = None
+            raise err
+        if idempotency_key in self.transfers:
+            return self.transfers[idempotency_key]
+        res = NormalizedTransferResult(
+            provider=self.provider_name,
+            idempotency_key=idempotency_key,
+            status=self.default_initiate_status,
+            provider_transfer_code=f"TRF_{idempotency_key[-8:]}",
+            provider_reference=idempotency_key,
+            amount_minor=amount_minor,
+            currency=currency,
+        )
+        self.transfers[idempotency_key] = res
+        return res
+
+    def get_transfer_status(
+        self, *, idempotency_key: str
+    ) -> NormalizedTransferResult:
+        self.status_calls.append(idempotency_key)
+        if idempotency_key not in self.transfers:
+            return NormalizedTransferResult(
+                provider=self.provider_name,
+                idempotency_key=idempotency_key,
+                status=TransferStatus.NOT_FOUND,
+            )
+        return self.transfers[idempotency_key]
+
     def verify_and_parse_webhook(
         self, *, headers: Mapping[str, str], raw_body: bytes
     ) -> NormalizedWebhookEvent:
         return self._parser.verify_and_parse_webhook(
             headers=headers, raw_body=raw_body
+        )
+
+    def build_test_payin_webhook(
+        self,
+        *,
+        account_number: str,
+        amount_minor: int,
+        currency: str,
+        reference: str,
+        customer_email: str,
+        paid_at: datetime | None = None,
+    ) -> SignedWebhookPayload:
+        return self._parser.build_test_payin_webhook(
+            account_number=account_number,
+            amount_minor=amount_minor,
+            currency=currency,
+            reference=reference,
+            customer_email=customer_email,
+            paid_at=paid_at,
         )

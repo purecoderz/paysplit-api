@@ -42,6 +42,7 @@ from app.services.ledger import (
     get_or_create_user_singleton_account,
     post_transaction,
 )
+from app.services.transfers import get_user_disbursement_usage_minor
 
 
 def compute_requested_amount_minor(
@@ -161,6 +162,9 @@ def _evaluate_rules(
     wallet_ledger_ids = [w.ledger_account_id for w in wallets.values()]
     wallet_balances = (
         get_balances_for_accounts(db, wallet_ledger_ids) if wallet_ledger_ids else {}
+    )
+    daily_used_minor, monthly_used_minor = get_user_disbursement_usage_minor(
+        db, user_id=user.id, user_timezone=user.timezone
     )
 
     remaining = source_amount_minor
@@ -310,6 +314,42 @@ def _evaluate_rules(
                     )
                 )
                 continue
+            if daily_used_minor + requested > tier_limits.max_daily_disbursement_minor:
+                evaluated.append(
+                    _EvaluatedRule(
+                        rule=rule,
+                        destination_type=dest_type,
+                        wallet=None,
+                        beneficiary=beneficiary,
+                        destination_name=dest_name,
+                        allocation_value=alloc_value,
+                        requested_amount_minor=requested,
+                        available_before_minor=available_before,
+                        allocated_amount_minor=0,
+                        status=SplitAllocationStatus.SKIPPED,
+                        skip_reason="daily_disbursement_limit_exceeded",
+                    )
+                )
+                continue
+            if monthly_used_minor + requested > tier_limits.max_monthly_disbursement_minor:
+                evaluated.append(
+                    _EvaluatedRule(
+                        rule=rule,
+                        destination_type=dest_type,
+                        wallet=None,
+                        beneficiary=beneficiary,
+                        destination_name=dest_name,
+                        allocation_value=alloc_value,
+                        requested_amount_minor=requested,
+                        available_before_minor=available_before,
+                        allocated_amount_minor=0,
+                        status=SplitAllocationStatus.SKIPPED,
+                        skip_reason="monthly_disbursement_limit_exceeded",
+                    )
+                )
+                continue
+            daily_used_minor += requested
+            monthly_used_minor += requested
             remaining -= requested
             total_beneficiary += requested
             evaluated.append(

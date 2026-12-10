@@ -5,9 +5,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.audit_log import AuditActorType
+from app.models.beneficiary import Beneficiary
 from app.models.ledger import LedgerAccountType, PostingDirection
 from app.models.salary_account import SalaryAccount, SalaryAccountStatus
 from app.models.salary_inflow import SalaryInflow, SalaryInflowStatus
@@ -26,7 +27,16 @@ from app.services.ledger import (
     get_or_create_system_account,
     post_transaction,
 )
+from app.services.notifications import (
+    notify_disbursement_receipt,
+    notify_salary_received,
+    notify_transfer_failed,
+)
 from app.services.split_engine import execute_auto_split_for_inflow
+from app.services.transfers import (
+    dispatch_pending_transfers_for_execution,
+    handle_transfer_webhook,
+)
 
 
 def _compute_pay_cycle(confirmed_at: datetime, user_timezone: str | None) -> str:
@@ -47,6 +57,7 @@ def process_payment_webhook(
     raw_body: bytes,
     payment_provider: PaymentProvider,
     ip_address: str | None = None,
+    is_admin_test: bool = False,
 ) -> WebhookAckResponse:
     normalized_provider = provider_name.strip().lower()
     if normalized_provider != payment_provider.provider_name:
@@ -88,6 +99,64 @@ def process_payment_webhook(
         )
 
     now = datetime.now(UTC)
+
+    if event.kind in (
+        WebhookEventKind.TRANSFER_SUCCESS,
+        WebhookEventKind.TRANSFER_FAILED,
+        WebhookEventKind.TRANSFER_REVERSED,
+    ):
+        outcome, transfer = handle_transfer_webhook(
+            db, event=event, ip_address=ip_address
+        )
+        webhook_row.processed_status = (
+            WebhookProcessedStatus.IGNORED.value
+            if outcome == "ignored"
+            else WebhookProcessedStatus.PROCESSED.value
+        )
+        webhook_row.processed_at = now
+        db.commit()
+
+        if outcome == "processed" and transfer is not None:
+            tr_user = db.get(User, transfer.user_id)
+            tr_ben = db.get(Beneficiary, transfer.beneficiary_id)
+            if tr_user is not None:
+                iso_factory = sessionmaker(
+                    bind=db.get_bind(), autocommit=False, autoflush=False
+                )
+                ben_name = tr_ben.name if tr_ben is not None else "Beneficiary"
+                acct_masked = (
+                    tr_ben.account_number_masked if tr_ben is not None else "******"
+                )
+                if event.kind == WebhookEventKind.TRANSFER_SUCCESS:
+                    notify_disbursement_receipt(
+                        user_id=tr_user.id,
+                        recipient_email=tr_user.email,
+                        first_name=tr_user.first_name,
+                        transfer_id=transfer.id,
+                        amount_minor=transfer.amount_minor,
+                        currency=transfer.currency,
+                        beneficiary_name=ben_name,
+                        account_number_masked=acct_masked,
+                        reference=transfer.provider_reference or transfer.idempotency_key,
+                        session_factory=iso_factory,
+                    )
+                else:
+                    notify_transfer_failed(
+                        user_id=tr_user.id,
+                        recipient_email=tr_user.email,
+                        first_name=tr_user.first_name,
+                        transfer_id=transfer.id,
+                        amount_minor=transfer.amount_minor,
+                        currency=transfer.currency,
+                        beneficiary_name=ben_name,
+                        account_number_masked=acct_masked,
+                        failure_reason=transfer.failure_reason,
+                        session_factory=iso_factory,
+                    )
+
+        return WebhookAckResponse(
+            status=outcome, event_id=event.provider_event_id
+        )
 
     if event.kind != WebhookEventKind.PAY_IN_CONFIRMED:
         webhook_row.processed_status = WebhookProcessedStatus.IGNORED.value
@@ -200,7 +269,7 @@ def process_payment_webhook(
         currency=event.currency,
         pay_cycle=pay_cycle,
         status=SalaryInflowStatus.CONFIRMED.value,
-        is_admin_test=event.is_admin_test,
+        is_admin_test=is_admin_test,
         journal_entry_id=post_result.entry.id,
         confirmed_at=confirmed_at,
     )
@@ -249,7 +318,31 @@ def process_payment_webhook(
     db.commit()
     db.refresh(inflow)
 
-    execute_auto_split_for_inflow(db, inflow_id=inflow.id, ip_address=ip_address)
+    if user is not None:
+        iso_factory = sessionmaker(
+            bind=db.get_bind(), autocommit=False, autoflush=False
+        )
+        notify_salary_received(
+            user_id=user.id,
+            recipient_email=user.email,
+            first_name=user.first_name,
+            inflow_id=inflow.id,
+            amount_minor=inflow.amount_minor,
+            currency=inflow.currency,
+            reference=inflow.provider_reference,
+            session_factory=iso_factory,
+        )
+
+    execution = execute_auto_split_for_inflow(
+        db, inflow_id=inflow.id, ip_address=ip_address
+    )
+    if execution is not None:
+        dispatch_pending_transfers_for_execution(
+            db,
+            execution_id=execution.id,
+            payment_provider=payment_provider,
+            ip_address=ip_address,
+        )
 
     return WebhookAckResponse(
         status="processed",

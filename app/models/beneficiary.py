@@ -71,6 +71,9 @@ class Beneficiary(Base):
     account_number: Mapped[str] = mapped_column(String(10), nullable=False)
     account_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     narration: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    provider_recipient_code: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
     currency: Mapped[str] = mapped_column(
         String(3), default="NGN", server_default=text("'NGN'"), nullable=False
     )

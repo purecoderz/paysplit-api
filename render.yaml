@@ -1,0 +1,47 @@
+# Render Blueprint for PaySplit API (backed by Neon PostgreSQL)
+# Connect your GitHub repo in Render -> Blueprints, then fill in the
+# `sync: false` secrets in the Render dashboard.
+services:
+  - type: web
+    name: paysplit-api
+    runtime: python
+    plan: free
+    healthCheckPath: /health
+    buildCommand: pip install -r requirements.txt
+    preDeployCommand: alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips="*"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: KYC_HASH_KEY
+        generateValue: true
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: DOJAH_APP_ID
+        sync: false
+      - key: DOJAH_SECRET_KEY
+        sync: false
+      - key: DOJAH_BASE_URL
+        value: "https://sandbox.dojah.io"
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_BASE_URL
+        value: "https://api.paystack.co"
+      - key: PAYSTACK_PREFERRED_BANK
+        value: "test-bank"
+      - key: PAYSTACK_ALLOW_SANDBOX_DVA_FALLBACK
+        value: "true"
+      - key: PAYSTACK_ALLOW_SANDBOX_TRANSFER_FALLBACK
+        value: "true"
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

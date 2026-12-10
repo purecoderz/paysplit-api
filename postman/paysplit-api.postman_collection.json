@@ -1,0 +1,495 @@
+{
+  "info": {
+    "_postman_id": "d2f0f5c4-7f4e-4b3b-9b1f-5a8b7c6d4e3f",
+    "name": "PaySplit API — End-to-End Demo Flow",
+    "description": "Mandatory end-to-end demo flow for PaySplit API: Register -> Verify -> Profile -> KYC (BVN/NIN + Liveness) -> Salary Account -> Wallets/Beneficiary/Split Rules -> Admin Test Pay-In (Webhook + Auto-Split + Outbound Transfer) -> Transfer Webhook -> Dashboard, History, PDF Receipt, CSV/PDF Statements.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8000" },
+    { "key": "user_email", "value": "demo.user@example.com" },
+    { "key": "user_password", "value": "DemoPass123!" },
+    { "key": "otp_code", "value": "123456" },
+    { "key": "admin_email", "value": "admin@yourdomain.com" },
+    { "key": "admin_password", "value": "ReplaceWithStrongPass123!" },
+    { "key": "access_token", "value": "" },
+    { "key": "admin_token", "value": "" },
+    { "key": "user_id", "value": "" },
+    { "key": "wallet_id", "value": "" },
+    { "key": "beneficiary_id", "value": "" },
+    { "key": "wallet_rule_id", "value": "" },
+    { "key": "beneficiary_rule_id", "value": "" },
+    { "key": "transaction_id", "value": "" },
+    { "key": "transfer_reference", "value": "" },
+    { "key": "payin_idempotency_key", "value": "demo-payin-001" }
+  ],
+  "item": [
+    {
+      "name": "0. Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/health"
+      }
+    },
+    {
+      "name": "1. Auth & Onboarding",
+      "item": [
+        {
+          "name": "1.1 Register Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.user && data.user.id) pm.collectionVariables.set('user_id', data.user.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Ada\",\n  \"last_name\": \"Lovelace\",\n  \"email\": \"{{user_email}}\",\n  \"password\": \"{{user_password}}\",\n  \"confirm_password\": \"{{user_password}}\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/auth/register"
+          }
+        },
+        {
+          "name": "1.2 Verify Email (6-digit OTP)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"code\": \"{{otp_code}}\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/auth/verify-email"
+          }
+        },
+        {
+          "name": "1.3 Login Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', data.access_token);",
+                  "  if (data.user && data.user.id) pm.collectionVariables.set('user_id', data.user.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"password\": \"{{user_password}}\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "1.4 Complete Profile (NG + Phone)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"country\": \"NG\",\n  \"phone_number\": \"08012345678\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/users/me/profile"
+          }
+        },
+        {
+          "name": "1.5 Set Expected Salary Day",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_salary_day\": 25\n}"
+            },
+            "url": "{{base_url}}/api/v1/users/me/salary-day"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. KYC Verification (Dojah Sandbox)",
+      "item": [
+        {
+          "name": "2.1 Submit Identity (BVN or NIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_type\": \"bvn\",\n  \"id_number\": \"22222222222\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/kyc/identity"
+          }
+        },
+        {
+          "name": "2.2 Upload Selfie Liveness (JPEG/PNG <= 5 MB)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "selfie",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/v1/kyc/liveness"
+          }
+        },
+        {
+          "name": "2.3 Check KYC Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/kyc/status"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Salary Account, Wallets, Beneficiaries & Rules",
+      "item": [
+        {
+          "name": "3.1 Provision Dedicated Salary Account (DVA)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/salary-account/provision"
+          }
+        },
+        {
+          "name": "3.2 Create Savings Wallet",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('wallet_id', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Emergency Fund\",\n  \"category\": \"emergency\",\n  \"target_minor\": 50000000,\n  \"description\": \"6-month buffer\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/wallets"
+          }
+        },
+        {
+          "name": "3.3 Create Beneficiary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('beneficiary_id', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Mum\",\n  \"category\": \"family\",\n  \"bank_name\": \"Guaranty Trust Bank\",\n  \"bank_code\": \"058\",\n  \"account_number\": \"0123456789\",\n  \"narration\": \"Monthly support\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/beneficiaries"
+          }
+        },
+        {
+          "name": "3.4 Create Split Rule (Wallet — 30%)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('wallet_rule_id', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Emergency 30%\",\n  \"wallet_id\": \"{{wallet_id}}\",\n  \"method\": \"percentage\",\n  \"percentage_bps\": 3000,\n  \"priority\": 1\n}"
+            },
+            "url": "{{base_url}}/api/v1/split-rules"
+          }
+        },
+        {
+          "name": "3.5 Activate Wallet Split Rule",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/split-rules/{{wallet_rule_id}}/activate"
+          }
+        },
+        {
+          "name": "3.6 Create Split Rule (Beneficiary — NGN 20,000 Fixed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('beneficiary_rule_id', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Family Support\",\n  \"beneficiary_id\": \"{{beneficiary_id}}\",\n  \"method\": \"fixed\",\n  \"fixed_amount_minor\": 2000000,\n  \"priority\": 2\n}"
+            },
+            "url": "{{base_url}}/api/v1/split-rules"
+          }
+        },
+        {
+          "name": "3.7 Activate Beneficiary Split Rule",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/split-rules/{{beneficiary_rule_id}}/activate"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Admin Test Pay-In -> Webhook -> Auto-Split",
+      "item": [
+        {
+          "name": "4.1 Admin Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('admin_token', pm.response.json().access_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"password\": \"{{admin_password}}\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/admin/auth/login"
+          }
+        },
+        {
+          "name": "4.2 Trigger Admin Test Pay-In (NGN 100,000.00)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{payin_idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"amount_minor\": 10000000,\n  \"currency\": \"NGN\",\n  \"narration\": \"December Salary\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/admin/pay-ins"
+          }
+        },
+        {
+          "name": "4.3 Replay Admin Test Pay-In (Idempotency Check)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{payin_idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"amount_minor\": 10000000,\n  \"currency\": \"NGN\",\n  \"narration\": \"December Salary\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/admin/pay-ins"
+          }
+        },
+        {
+          "name": "4.4 Admin Overview",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/admin/overview"
+          }
+        },
+        {
+          "name": "4.5 Admin Reconciliation Run",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/admin/reconciliation/run"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Dashboard, History, Receipts & Statements",
+      "item": [
+        {
+          "name": "5.1 Customer Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/dashboard"
+          }
+        },
+        {
+          "name": "5.2 List Split Executions",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/splits"
+          }
+        },
+        {
+          "name": "5.3 Transaction History",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const items = pm.response.json().items || [];",
+                  "  const completed = items.find(i => i.status === 'completed' || i.status === 'success');",
+                  "  if (completed) pm.collectionVariables.set('transaction_id', completed.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/transactions"
+          }
+        },
+        {
+          "name": "5.4 Download PDF Receipt",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/transactions/{{transaction_id}}/receipt?format=pdf"
+          }
+        },
+        {
+          "name": "5.5 Download Reconciled CSV Statement",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/statements?format=csv"
+          }
+        },
+        {
+          "name": "5.6 Download Reconciled PDF Statement",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/statements?format=pdf"
+          }
+        }
+      ]
+    }
+  ]
+}

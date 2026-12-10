@@ -81,7 +81,15 @@ uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 \
 
 - **OpenAPI 3.1 spec:** [`openapi.json`](openapi.json) (also served live at `/openapi.json` and `/docs`).
 - **Postman Collection (v2.1):** [`postman/paysplit-api.postman_collection.json`](postman/paysplit-api.postman_collection.json) (published live docs: https://documenter.getpostman.com/view/37428098/2sBYPy1BNC) — covers the complete end-to-end demo flow with automatic variable capture (`access_token`, `admin_token`, `wallet_id`, `beneficiary_id`, `transaction_id`, etc.).
-- **cURL Demo Script:** [`scripts/demo_flow.sh`](scripts/demo_flow.sh) — runnable shell walkthrough of Register → Verify → Profile → KYC → Salary Account → Wallets/Beneficiary/Rules → Admin Test Pay-In → Dashboard, History, PDF Receipt & CSV/PDF Statements.
+- **cURL Demo Script:** [`scripts/demo_flow.sh`](scripts/demo_flow.sh) — runnable shell walkthrough of Register → Verify → Profile → KYC → Salary Account → Wallets/Beneficiary/Rules → Admin Test Pay-In → Dashboard, History, PDF Receipt & CSV/PDF Statements (requires `curl` and `jq`):
+  ```bash
+  BASE_URL=https://paysplit-api-k4dl.onrender.com \
+  USER_EMAIL=you@example.com \
+  ADMIN_EMAIL=admin@yourdomain.com \
+  ADMIN_PASSWORD='your_admin_password' \
+  SELFIE_PATH=/path/to/selfie.jpg \
+  bash scripts/demo_flow.sh
+  ```
 - **Paystack Demo Bank (Real Test DVA Pay-Ins):** With a DVA-enabled Paystack test account and your Test Webhook URL set to `https://paysplit-api-k4dl.onrender.com/api/v1/webhooks/payments/paystack`, you can transfer directly into any provisioned test DVA via [Paystack Demo Bank](https://demobank.paystackintegrations.com/) to trigger real signed `charge.success` (`dedicated_nuban`) webhooks end to end. `POST /api/v1/admin/pay-ins` also routes through the exact same webhook handler.
 
 ## Tests

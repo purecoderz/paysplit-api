@@ -2,7 +2,8 @@
 
 Backend for PaySplit, a salary splitter: incoming salary is routed automatically into savings and transfers to other people by rules the user defines. This repository is the API and engine consumed by separate web and mobile clients.
 
-> **Status: submission-ready (Stages 1–8 complete).**
+> **Status: live & submission-ready (Stages 1–8 complete).**
+> **Live API:** https://paysplit-api-k4dl.onrender.com · **Swagger UI:** https://paysplit-api-k4dl.onrender.com/docs · **Health:** https://paysplit-api-k4dl.onrender.com/health
 > **Implemented:** authentication (JWT + rotating refresh tokens with reuse lockdown, 6-digit OTP verification/reset), user profile & tier limits, Nigerian KYC (BVN/NIN + selfie liveness via Dojah sandbox), immutable audit log, double-entry ledger core, wallets, beneficiaries, split rules, Paystack adapter (`PaymentProvider`), dedicated salary account (DVA) provisioning, HMAC-SHA512 pay-in & transfer webhooks, split engine (auto-split on confirmed pay-in, manual `Run Now` + preview, immutable execution snapshots), outbound transfers with reconcile-before-retry & `APScheduler`, Admin RBAC API (including test pay-ins and reconciliation), Dashboard, ledger-backed Transaction History & Receipts (JSON/PDF), reconciled CSV/PDF Statements, post-commit deduped transactional emails via Resend, OpenAPI/Postman/cURL demo artifacts, and Render + Neon deployment config.
 
 ## Stack

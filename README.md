@@ -82,6 +82,7 @@ uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 \
 - **OpenAPI 3.1 spec:** [`openapi.json`](openapi.json) (also served live at `/openapi.json` and `/docs`).
 - **Postman Collection (v2.1):** [`postman/paysplit-api.postman_collection.json`](postman/paysplit-api.postman_collection.json) — covers the complete end-to-end demo flow with automatic variable capture (`access_token`, `admin_token`, `wallet_id`, `beneficiary_id`, `transaction_id`, etc.).
 - **cURL Demo Script:** [`scripts/demo_flow.sh`](scripts/demo_flow.sh) — runnable shell walkthrough of Register → Verify → Profile → KYC → Salary Account → Wallets/Beneficiary/Rules → Admin Test Pay-In → Dashboard, History, PDF Receipt & CSV/PDF Statements.
+- **Paystack Demo Bank (Real Test DVA Pay-Ins):** With a DVA-enabled Paystack test account and your Test Webhook URL set to `https://paysplit-api-k4dl.onrender.com/api/v1/webhooks/payments/paystack`, you can transfer directly into any provisioned test DVA via [Paystack Demo Bank](https://demobank.paystackintegrations.com/) to trigger real signed `charge.success` (`dedicated_nuban`) webhooks end to end. `POST /api/v1/admin/pay-ins` also routes through the exact same webhook handler.
 
 ## Tests
 
@@ -162,8 +163,11 @@ KYC abuse protection:
 
 ## Tool choices and why
 
+*(Also available as a standalone writeup in [TOOL_CHOICES.md](TOOL_CHOICES.md).)*
+
 | Capability | Choice | Why |
 | :--- | :--- | :--- |
+| Hosting & DB platforms | Render (Web Service) + Neon (PostgreSQL) | Free-tier HTTPS hosting with automatic Git deploys, `preDeployCommand` for Alembic migrations, and managed serverless PostgreSQL on Neon with SSL, real `CHECK`/partial `UNIQUE` constraints, and zero manual server maintenance. |
 | Language and framework | Python 3.12 + FastAPI | Native OpenAPI 3.1 generation (separate frontend and mobile teams build against the spec), strict Pydantic v2 validation, clean dependency-injection guards (`CurrentUser`, `VerifiedEmailUser`, `KycApprovedUser`). |
 | Database, ORM, migrations | PostgreSQL + SQLAlchemy 2 + Alembic | ACID transactions, row locks (`SELECT ... FOR UPDATE`), `BIGINT` minor units, JSONB audit details, and database `CHECK`/partial `UNIQUE` constraints that keep money and KYC invariants true under concurrency. |
 | Password hashing | `pwdlib[argon2]` (Argon2id) | Maintained replacement for `passlib`. Argon2id is memory-hard and avoids bcrypt's 72-byte truncation. |

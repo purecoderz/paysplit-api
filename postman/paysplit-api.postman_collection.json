@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "d2f0f5c4-7f4e-4b3b-9b1f-5a8b7c6d4e3f",
     "name": "PaySplit API — End-to-End Demo Flow",
-    "description": "Mandatory end-to-end demo flow for PaySplit API: Register -> Verify -> Profile -> KYC (BVN/NIN + Liveness) -> Salary Account -> Wallets/Beneficiary/Split Rules -> Admin Test Pay-In (Webhook + Auto-Split + Outbound Transfer) -> Transfer Webhook -> Dashboard, History, PDF Receipt, CSV/PDF Statements.",
+    "description": "## PaySplit API — Guided End-to-End Walkthrough\n\nThis collection walks through the complete PaySplit lifecycle from signup to reconciled PDF/CSV statements.\n\n### Quick Start\n1. Open the **Variables** tab and set **Current Value** for `user_email` (a real inbox for the 6-digit OTP), `admin_email`, and `admin_password`, then save (`Ctrl+S`).\n2. Run folders **0 through 5** in order. Built-in scripts automatically capture `access_token`, `admin_token`, `user_id`, `wallet_id`, `beneficiary_id`, rule IDs, and `transaction_id`.\n3. Two manual inputs during the flow: paste your 6-digit email OTP into **1.2 Verify Email** (`otp_code`), and attach any JPEG/PNG selfie (<= 5 MB) in **2.2 Upload Selfie Liveness**.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -29,11 +29,13 @@
       "request": {
         "method": "GET",
         "header": [],
-        "url": "{{base_url}}/health"
+        "url": "{{base_url}}/health",
+        "description": "Verifies the API and Neon PostgreSQL database are reachable (`200 {\"status\": \"ok\", \"database\": \"connected\"}`). On Render's free tier, the first request after inactivity may take 30–50s to wake the instance."
       }
     },
     {
       "name": "1. Auth & Onboarding",
+      "description": "### Step 1: Register, Verify Email & Complete Profile\n\n1. **1.1 Register Customer** creates an unverified account and sends a 6-digit OTP via Resend (`user_id` is saved automatically).\n2. **1.2 Verify Email** submits the 6-digit OTP from your inbox (set `otp_code` in Variables or edit the body directly). OTPs are HMAC-stored and burned after 5 wrong guesses.\n3. **1.3 Login Customer** returns a 30-min access JWT + rotating 7-day refresh token (`access_token` is saved automatically).\n4. **1.4 Complete Profile** sets country (`NG`) and normalizes phone to E.164.\n5. **1.5 Set Expected Salary Day** saves an informational payday estimate (day 1–31); it never triggers a split on its own.",
       "item": [
         {
           "name": "1.1 Register Customer",
@@ -58,7 +60,8 @@
               "mode": "raw",
               "raw": "{\n  \"first_name\": \"Ada\",\n  \"last_name\": \"Lovelace\",\n  \"email\": \"{{user_email}}\",\n  \"password\": \"{{user_password}}\",\n  \"confirm_password\": \"{{user_password}}\"\n}"
             },
-            "url": "{{base_url}}/api/v1/auth/register"
+            "url": "{{base_url}}/api/v1/auth/register",
+            "description": "Creates a new unverified customer account and emails a 6-digit verification OTP via Resend. Automatically saves `user_id` to collection variables. Password must be 8–128 chars with uppercase, lowercase, and a digit."
           }
         },
         {
@@ -70,7 +73,8 @@
               "mode": "raw",
               "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"code\": \"{{otp_code}}\"\n}"
             },
-            "url": "{{base_url}}/api/v1/auth/verify-email"
+            "url": "{{base_url}}/api/v1/auth/verify-email",
+            "description": "Verifies the customer's email using the 6-digit OTP from their inbox. Paste the code into the `otp_code` collection variable (or directly in the JSON body). Codes expire in 60 min and burn after 5 wrong attempts."
           }
         },
         {
@@ -97,7 +101,8 @@
               "mode": "raw",
               "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"password\": \"{{user_password}}\"\n}"
             },
-            "url": "{{base_url}}/api/v1/auth/login"
+            "url": "{{base_url}}/api/v1/auth/login",
+            "description": "Authenticates the verified customer and returns a 30-min access JWT, a single-use rotating 7-day refresh token, and onboarding status. Automatically saves `access_token`."
           }
         },
         {
@@ -112,7 +117,8 @@
               "mode": "raw",
               "raw": "{\n  \"country\": \"NG\",\n  \"phone_number\": \"08012345678\"\n}"
             },
-            "url": "{{base_url}}/api/v1/users/me/profile"
+            "url": "{{base_url}}/api/v1/users/me/profile",
+            "description": "Completes initial onboarding by setting `country` (`NG`) and normalizing `phone_number` to E.164 (`+234...`). Required before starting KYC."
           }
         },
         {
@@ -127,13 +133,15 @@
               "mode": "raw",
               "raw": "{\n  \"expected_salary_day\": 25\n}"
             },
-            "url": "{{base_url}}/api/v1/users/me/salary-day"
+            "url": "{{base_url}}/api/v1/users/me/salary-day",
+            "description": "Sets `expected_salary_day` (1–31; short months clamp to the last calendar day). Strictly informational for dashboard reminders—never triggers a split without confirmed salary funds."
           }
         }
       ]
     },
     {
       "name": "2. KYC Verification (Dojah Sandbox)",
+      "description": "### Step 2: Identity & Selfie Liveness (Required to Unlock Disbursements)\n\nEmail verification lets you configure wallets, beneficiaries, and *draft* rules, but financial execution (DVA provisioning, rule activation, splits, transfers) is blocked (`403`) until KYC is `approved` (`kyc_tier = 1`).\n\n1. **2.1 Submit Identity** sends a Dojah sandbox NIN (`70123456789`) or BVN. Raw IDs are never stored—only a masked value and HMAC hash.\n2. **2.2 Upload Selfie Liveness** — open the **Body** tab (`form-data`), select any JPEG or PNG image (<= 5 MB) for the `selfie` field, and click **Send**.\n3. **2.3 Check KYC Status** confirms `kyc_status: \"approved\"`, `kyc_tier: 1`, and `next_step: \"none\"`.",
       "item": [
         {
           "name": "2.1 Submit Identity (BVN or NIN)",
@@ -145,9 +153,10 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"id_type\": \"bvn\",\n  \"id_number\": \"22222222222\"\n}"
+              "raw": "{\n  \"id_type\": \"nin\",\n  \"id_number\": \"70123456789\"\n}"
             },
-            "url": "{{base_url}}/api/v1/kyc/identity"
+            "url": "{{base_url}}/api/v1/kyc/identity",
+            "description": "Submits an 11-digit Nigerian NIN (`70123456789` in Dojah sandbox) or BVN. Raw IDs are never stored—only a masked string (`*******6789`) and HMAC-SHA256 digest."
           }
         },
         {
@@ -167,7 +176,8 @@
                 }
               ]
             },
-            "url": "{{base_url}}/api/v1/kyc/liveness"
+            "url": "{{base_url}}/api/v1/kyc/liveness",
+            "description": "Uploads a selfie (`multipart/form-data`, field `selfie`, JPEG or PNG <= 5 MB) to Dojah ML Liveness. In Postman, open the Body tab, click Select Files on `selfie`, and pick any JPEG/PNG image. Passing sets `kyc_status = approved` and `kyc_tier = 1`."
           }
         },
         {
@@ -177,13 +187,15 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/kyc/status"
+            "url": "{{base_url}}/api/v1/kyc/status",
+            "description": "Returns per-stage KYC status, masked ID, liveness score, `kyc_tier`, and actionable `next_step` (`\"none\"` once approved)."
           }
         }
       ]
     },
     {
       "name": "3. Salary Account, Wallets, Beneficiaries & Rules",
+      "description": "### Step 3: Provision Salary Account & Configure Split Rules\n\nRun **3.1 → 3.7** in order (all resource IDs are captured automatically):\n\n1. **3.1 Provision Dedicated Salary Account** creates your Paystack DVA (`user_salary` ledger account).\n2. **3.2 Create Savings Wallet** creates an internal savings wallet (`Emergency Fund`) with a derived `0` balance.\n3. **3.3 Create Beneficiary** registers an external bank recipient (account number is always masked in responses).\n4. **3.4 & 3.5** create and activate a **Priority 1** percentage rule (`3000` bps = 30% to Emergency Fund).\n5. **3.6 & 3.7** create and activate a **Priority 2** fixed rule (`2000000` kobo = NGN 20,000.00 to Mum).",
       "item": [
         {
           "name": "3.1 Provision Dedicated Salary Account (DVA)",
@@ -192,7 +204,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/salary-account/provision"
+            "url": "{{base_url}}/api/v1/salary-account/provision",
+            "description": "KYC-gated (`403` before approval). Provisions a dedicated Nigerian virtual salary account (DVA) via Paystack and creates the user's `user_salary` ledger account."
           }
         },
         {
@@ -220,7 +233,8 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"Emergency Fund\",\n  \"category\": \"emergency\",\n  \"target_minor\": 50000000,\n  \"description\": \"6-month buffer\"\n}"
             },
-            "url": "{{base_url}}/api/v1/wallets"
+            "url": "{{base_url}}/api/v1/wallets",
+            "description": "Creates an internal savings wallet (`Emergency Fund`) with its own `user_wallet` ledger account starting at `0` kobo. Automatically saves `wallet_id`."
           }
         },
         {
@@ -248,7 +262,8 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"Mum\",\n  \"category\": \"family\",\n  \"bank_name\": \"Guaranty Trust Bank\",\n  \"bank_code\": \"058\",\n  \"account_number\": \"0123456789\",\n  \"narration\": \"Monthly support\"\n}"
             },
-            "url": "{{base_url}}/api/v1/beneficiaries"
+            "url": "{{base_url}}/api/v1/beneficiaries",
+            "description": "Registers an external bank beneficiary (`Mum`). Account numbers are always masked (`******6789`) in responses. Automatically saves `beneficiary_id`."
           }
         },
         {
@@ -276,7 +291,8 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"Emergency 30%\",\n  \"wallet_id\": \"{{wallet_id}}\",\n  \"method\": \"percentage\",\n  \"percentage_bps\": 3000,\n  \"priority\": 1\n}"
             },
-            "url": "{{base_url}}/api/v1/split-rules"
+            "url": "{{base_url}}/api/v1/split-rules",
+            "description": "Creates a draft Priority 1 percentage split rule (`3000` bps = 30% of confirmed salary) targeting `{{wallet_id}}`. Automatically saves `wallet_rule_id`."
           }
         },
         {
@@ -286,7 +302,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/split-rules/{{wallet_rule_id}}/activate"
+            "url": "{{base_url}}/api/v1/split-rules/{{wallet_rule_id}}/activate",
+            "description": "KYC-gated. Activates the wallet split rule after verifying total active percentage rules remain <= 10000 bps (100%)."
           }
         },
         {
@@ -314,7 +331,8 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"Family Support\",\n  \"beneficiary_id\": \"{{beneficiary_id}}\",\n  \"method\": \"fixed\",\n  \"fixed_amount_minor\": 2000000,\n  \"priority\": 2\n}"
             },
-            "url": "{{base_url}}/api/v1/split-rules"
+            "url": "{{base_url}}/api/v1/split-rules",
+            "description": "Creates a draft Priority 2 fixed-amount split rule (`2000000` kobo = NGN 20,000.00) targeting `{{beneficiary_id}}`. Automatically saves `beneficiary_rule_id`."
           }
         },
         {
@@ -324,13 +342,15 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/split-rules/{{beneficiary_rule_id}}/activate"
+            "url": "{{base_url}}/api/v1/split-rules/{{beneficiary_rule_id}}/activate",
+            "description": "KYC-gated. Activates the Priority 2 fixed-amount beneficiary split rule (NGN 20,000.00 = `2000000` kobo)."
           }
         }
       ]
     },
     {
       "name": "4. Admin Test Pay-In -> Webhook -> Auto-Split",
+      "description": "### Step 4: Trigger Confirmed Salary Arrival & Prove Idempotency\n\nTwo ways to fund your provisioned Dedicated Virtual Account (DVA) in test mode:\n- **Real Paystack Demo Bank:** Send a test transfer to your provisioned DVA number at https://demobank.paystackintegrations.com/ — Paystack fires a real signed `charge.success` (`dedicated_nuban`) webhook directly to `/api/v1/webhooks/payments/paystack`.\n- **Admin Test Pay-In (`4.1` → `4.3`):** Routes a signed payload through the exact same HMAC-SHA512 webhook handler with an explicit `Idempotency-Key` so you can also demonstrate replay protection.\n\n1. **4.1 Admin Login** authenticates as an admin (`admin_token` is saved automatically; customer tokens are rejected with `403`).\n2. **4.2 Trigger Admin Test Pay-In** credits NGN 100,000.00 (`10000000` kobo), runs your active split rules in priority order (NGN 30,000 -> Emergency Fund, NGN 20,000 -> outbound transfer to Mum, NGN 50,000 remainder stays in salary collection), and dispatches transactional emails.\n3. **4.3 Replay Admin Test Pay-In** resends the exact same `Idempotency-Key` to prove zero double-credit and zero double-split.\n4. **4.4 & 4.5** inspect platform-wide admin metrics and trigger transfer reconciliation.",
       "item": [
         {
           "name": "4.1 Admin Login",
@@ -354,7 +374,8 @@
               "mode": "raw",
               "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"password\": \"{{admin_password}}\"\n}"
             },
-            "url": "{{base_url}}/api/v1/admin/auth/login"
+            "url": "{{base_url}}/api/v1/admin/auth/login",
+            "description": "Authenticates the seeded admin account and automatically saves `admin_token`. Customer tokens are rejected on `/api/v1/admin/*` with `403`."
           }
         },
         {
@@ -370,7 +391,8 @@
               "mode": "raw",
               "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"amount_minor\": 10000000,\n  \"currency\": \"NGN\",\n  \"narration\": \"December Salary\"\n}"
             },
-            "url": "{{base_url}}/api/v1/admin/pay-ins"
+            "url": "{{base_url}}/api/v1/admin/pay-ins",
+            "description": "Simulates a confirmed NGN 100,000.00 (`10000000` kobo) salary payment by routing a signed payload through the exact same HMAC-SHA512 pay-in webhook handler. Atomically credits `user_salary`, runs active split rules in priority order, initiates outbound transfers, and queues transactional emails."
           }
         },
         {
@@ -386,7 +408,8 @@
               "mode": "raw",
               "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"amount_minor\": 10000000,\n  \"currency\": \"NGN\",\n  \"narration\": \"December Salary\"\n}"
             },
-            "url": "{{base_url}}/api/v1/admin/pay-ins"
+            "url": "{{base_url}}/api/v1/admin/pay-ins",
+            "description": "Replays the exact same `Idempotency-Key` (`{{payin_idempotency_key}}`) to prove idempotency: returns the existing run with zero double-credit and zero double-split."
           }
         },
         {
@@ -396,7 +419,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{admin_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/admin/overview"
+            "url": "{{base_url}}/api/v1/admin/overview",
+            "description": "Returns platform-wide customer counts, salary inflow totals, split execution stats, and transfer status breakdowns."
           }
         },
         {
@@ -406,13 +430,15 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{admin_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/admin/reconciliation/run"
+            "url": "{{base_url}}/api/v1/admin/reconciliation/run",
+            "description": "Manually triggers the reconcile-before-retry pass for any pending or retrying outbound transfers."
           }
         }
       ]
     },
     {
       "name": "5. Dashboard, History, Receipts & Statements",
+      "description": "### Step 5: Inspect Ledger-Backed Balances, Receipts & Statements\n\n1. **5.1 Customer Dashboard** separates confirmed salary received, successful allocations, wallet balances, remaining collection balance, and in-transit funds (never double-counting internal allocations as income).\n2. **5.2 List Split Executions** shows the immutable rule snapshots and per-allocation results.\n3. **5.3 Transaction History** lists all transactions and auto-saves a completed `transaction_id`.\n4. **5.4–5.6 PDF Receipt & CSV/PDF Statements** — use **Send and Download** in Postman to save the generated PDF receipt and ledger-reconciled CSV/PDF statements.",
       "item": [
         {
           "name": "5.1 Customer Dashboard",
@@ -421,7 +447,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/dashboard"
+            "url": "{{base_url}}/api/v1/dashboard",
+            "description": "Returns ledger-derived summary: confirmed salary received, successful allocations, wallet balances, remaining salary collection balance, and in-transit funds (never double-counting internal allocations as income)."
           }
         },
         {
@@ -431,7 +458,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/splits"
+            "url": "{{base_url}}/api/v1/splits",
+            "description": "Lists all split executions for the customer, including immutable rule snapshots and per-allocation statuses/reasons."
           }
         },
         {
@@ -456,7 +484,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/transactions"
+            "url": "{{base_url}}/api/v1/transactions",
+            "description": "Lists paginated, ledger-backed transaction history with masked account numbers. Automatically saves a completed `transaction_id` for the PDF receipt request."
           }
         },
         {
@@ -466,7 +495,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/transactions/{{transaction_id}}/receipt?format=pdf"
+            "url": "{{base_url}}/api/v1/transactions/{{transaction_id}}/receipt?format=pdf",
+            "description": "Generates a pure-Python PDF 1.4 receipt for a completed transaction (returns `409` for non-completed transactions). Use Postman's **Send and Download** to save the PDF."
           }
         },
         {
@@ -476,7 +506,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/statements?format=csv"
+            "url": "{{base_url}}/api/v1/statements?format=csv",
+            "description": "Downloads a ledger-reconciled CSV statement of all salary inflows, allocations, and balances. Use **Send and Download** to save."
           }
         },
         {
@@ -486,7 +517,8 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{access_token}}" }
             ],
-            "url": "{{base_url}}/api/v1/statements?format=pdf"
+            "url": "{{base_url}}/api/v1/statements?format=pdf",
+            "description": "Downloads a ledger-reconciled PDF 1.4 statement with opening/closing balances and transaction breakdown. Use **Send and Download** to save."
           }
         }
       ]

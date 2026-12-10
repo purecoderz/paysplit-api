@@ -52,11 +52,11 @@ curl -fsS -X PUT "${BASE_URL}/api/v1/users/me/salary-day" \
   -H "Content-Type: application/json" \
   -d '{"expected_salary_day":25}' | jq .
 
-echo "==> 5. KYC Identity (BVN) + Selfie Liveness"
+echo "==> 5. KYC Identity (NIN) + Selfie Liveness"
 curl -fsS -X POST "${BASE_URL}/api/v1/kyc/identity" \
   -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{"id_type":"bvn","id_number":"22222222222"}' | jq .
+  -d '{"id_type":"nin","id_number":"70123456789"}' | jq .
 
 curl -fsS -X POST "${BASE_URL}/api/v1/kyc/liveness" \
   -H "Authorization: Bearer ${ACCESS_TOKEN}" \

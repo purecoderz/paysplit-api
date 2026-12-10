@@ -105,7 +105,7 @@ curl -fsS -X POST "${BASE_URL}/api/v1/admin/pay-ins" \
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: ${PAYIN_KEY}" \
-  -d "{\"user_id\":\"${USER_ID}\",\"amount_minor\":10000000,\"currency\":\"NGN\",\"narration\":\"December Salary\"}" | jq .
+  -d "{\"user_id\":\"${USER_ID}\",\"amount_minor\":10000000,\"currency\":\"NGN\"}" | jq .
 
 echo "==> 9. Dashboard, History, Receipt (PDF) & Statements (CSV + PDF)"
 curl -fsS "${BASE_URL}/api/v1/dashboard" \

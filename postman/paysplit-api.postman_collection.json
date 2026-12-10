@@ -13,6 +13,7 @@
     { "key": "admin_email", "value": "admin@yourdomain.com" },
     { "key": "admin_password", "value": "ReplaceWithStrongPass123!" },
     { "key": "access_token", "value": "" },
+    { "key": "refresh_token", "value": "" },
     { "key": "admin_token", "value": "" },
     { "key": "user_id", "value": "" },
     { "key": "wallet_id", "value": "" },
@@ -21,7 +22,8 @@
     { "key": "beneficiary_rule_id", "value": "" },
     { "key": "transaction_id", "value": "" },
     { "key": "transfer_reference", "value": "" },
-    { "key": "payin_idempotency_key", "value": "demo-payin-001" }
+    { "key": "payin_idempotency_key", "value": "demo-payin-001" },
+    { "key": "run_now_idempotency_key", "value": "demo-run-now-001" }
   ],
   "item": [
     {
@@ -88,6 +90,7 @@
                   "if (pm.response.code === 200) {",
                   "  const data = pm.response.json();",
                   "  pm.collectionVariables.set('access_token', data.access_token);",
+                  "  if (data.refresh_token) pm.collectionVariables.set('refresh_token', data.refresh_token);",
                   "  if (data.user && data.user.id) pm.collectionVariables.set('user_id', data.user.id);",
                   "}"
                 ]
@@ -135,6 +138,47 @@
             },
             "url": "{{base_url}}/api/v1/users/me/salary-day",
             "description": "Sets `expected_salary_day` (1–31; short months clamp to the last calendar day). Strictly informational for dashboard reminders—never triggers a split without confirmed salary funds."
+          }
+        },
+        {
+          "name": "1.6 Refresh Access Token (Single-Use Rotation)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  pm.collectionVariables.set('access_token', data.access_token);",
+                  "  if (data.refresh_token) pm.collectionVariables.set('refresh_token', data.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/auth/refresh",
+            "description": "Rotates the single-use refresh token and updates `access_token` + `refresh_token`. Replaying an already-rotated token triggers theft detection and revokes all active sessions."
+          }
+        },
+        {
+          "name": "1.7 Logout (Current Session)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/auth/logout",
+            "description": "Revokes only this device's refresh token so concurrent sessions on other devices stay signed in."
           }
         }
       ]
@@ -345,6 +389,88 @@
             "url": "{{base_url}}/api/v1/split-rules/{{beneficiary_rule_id}}/activate",
             "description": "KYC-gated. Activates the Priority 2 fixed-amount beneficiary split rule (NGN 20,000.00 = `2000000` kobo)."
           }
+        },
+        {
+          "name": "3.8 List Split Rules",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/split-rules",
+            "description": "Lists all split rules configured by the customer, ordered by priority, showing status (`draft`, `active`, `paused`), method (`percentage` or `fixed`), and target wallet/beneficiary."
+          }
+        },
+        {
+          "name": "3.9 Pause Split Rule",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/split-rules/{{wallet_rule_id}}/pause",
+            "description": "Pauses an active split rule (`status: \"paused\"`) so it is skipped during automatic and manual splits without deleting it."
+          }
+        },
+        {
+          "name": "3.10 Resume Split Rule",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/split-rules/{{wallet_rule_id}}/resume",
+            "description": "KYC-gated. Resumes a paused split rule back to `status: \"active\"` after re-checking that total active percentage rules remain <= 10000 bps (100%)."
+          }
+        },
+        {
+          "name": "3.11 List Supported Banks (Paystack)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/banks",
+            "description": "Fetches the live Nigerian bank list and bank codes from Paystack."
+          }
+        },
+        {
+          "name": "3.12 Resolve Bank Account Name (Paystack)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bank_code\": \"058\",\n  \"account_number\": \"0123456789\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/beneficiaries/resolve-account",
+            "description": "Verifies a 10-digit Nigerian bank account number via Paystack and returns the resolved account holder name before creating a beneficiary."
+          }
+        },
+        {
+          "name": "3.13 List Wallets",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/wallets",
+            "description": "Lists all customer wallets with ledger-derived balances, target progress percentages, and linked split rules."
+          }
+        },
+        {
+          "name": "3.14 List Beneficiaries",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/beneficiaries",
+            "description": "Lists all customer beneficiaries with masked account numbers (`******6789`) and linked split rules."
+          }
         }
       ]
     },
@@ -389,7 +515,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"amount_minor\": 10000000,\n  \"currency\": \"NGN\",\n  \"narration\": \"December Salary\"\n}"
+              "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"amount_minor\": 10000000,\n  \"currency\": \"NGN\"\n}"
             },
             "url": "{{base_url}}/api/v1/admin/pay-ins",
             "description": "Simulates a confirmed NGN 100,000.00 (`10000000` kobo) salary payment by routing a signed payload through the exact same HMAC-SHA512 pay-in webhook handler. Atomically credits `user_salary`, runs active split rules in priority order, initiates outbound transfers, and queues transactional emails."
@@ -406,7 +532,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"amount_minor\": 10000000,\n  \"currency\": \"NGN\",\n  \"narration\": \"December Salary\"\n}"
+              "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"amount_minor\": 10000000,\n  \"currency\": \"NGN\"\n}"
             },
             "url": "{{base_url}}/api/v1/admin/pay-ins",
             "description": "Replays the exact same `Idempotency-Key` (`{{payin_idempotency_key}}`) to prove idempotency: returns the existing run with zero double-credit and zero double-split."
@@ -424,7 +550,29 @@
           }
         },
         {
-          "name": "4.5 Admin Reconciliation Run",
+          "name": "4.5 Admin List Users",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/admin/users",
+            "description": "Lists customer accounts with masked emails, KYC status/tier, and pay-in eligibility."
+          }
+        },
+        {
+          "name": "4.6 Admin Reconciliation Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{admin_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/admin/reconciliation",
+            "description": "Lists outbound transfers currently pending, retrying, or failed for admin visibility."
+          }
+        },
+        {
+          "name": "4.7 Admin Reconciliation Run",
           "request": {
             "method": "POST",
             "header": [
@@ -437,7 +585,7 @@
       ]
     },
     {
-      "name": "5. Dashboard, History, Receipts & Statements",
+      "name": "5. Dashboard, Manual Splits, History, Receipts & Statements",
       "description": "### Step 5: Inspect Ledger-Backed Balances, Receipts & Statements\n\n1. **5.1 Customer Dashboard** separates confirmed salary received, successful allocations, wallet balances, remaining collection balance, and in-transit funds (never double-counting internal allocations as income).\n2. **5.2 List Split Executions** shows the immutable rule snapshots and per-allocation results.\n3. **5.3 Transaction History** lists all transactions and auto-saves a completed `transaction_id`.\n4. **5.4–5.6 PDF Receipt & CSV/PDF Statements** — use **Send and Download** in Postman to save the generated PDF receipt and ledger-reconciled CSV/PDF statements.",
       "item": [
         {
@@ -460,6 +608,29 @@
             ],
             "url": "{{base_url}}/api/v1/splits",
             "description": "Lists all split executions for the customer, including immutable rule snapshots and per-allocation statuses/reasons."
+          }
+        },
+        {
+          "name": "5.3 Preview Manual Split (Run Now)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/api/v1/splits/run-now/preview",
+            "description": "KYC-gated dry run. Shows how active split rules would allocate any remaining unallocated salary balance (with floor rounding, skip reasons, and remainder) without mutating the ledger. Returns `409` if all confirmed salary has already been allocated."
+          }
+        },
+        {
+          "name": "5.4 Run Split Manually (Run Now)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Idempotency-Key", "value": "{{run_now_idempotency_key}}" }
+            ],
+            "url": "{{base_url}}/api/v1/splits/run-now",
+            "description": "KYC-gated manual split execution. Locks the unallocated salary inflow `FOR UPDATE` and splits only `(amount - allocated_amount)` so auto-split and Run Now can never double-allocate. Replaying with the same `Idempotency-Key` is idempotent."
           }
         },
         {

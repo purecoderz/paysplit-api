@@ -3,7 +3,7 @@
 Backend for PaySplit, a salary splitter: incoming salary is routed automatically into savings and transfers to other people by rules the user defines. This repository is the API and engine consumed by separate web and mobile clients.
 
 > **Status: live & submission-ready (Stages 1–8 complete).**
-> **Live API:** https://paysplit-api-k4dl.onrender.com · **Swagger UI:** https://paysplit-api-k4dl.onrender.com/docs · **Postman Docs:** https://documenter.getpostman.com/view/37428098/2sBYPy1BNC · **Health:** https://paysplit-api-k4dl.onrender.com/health
+> **Live API:** https://paysplit-api-k4dl.onrender.com · **Swagger UI:** https://paysplit-api-k4dl.onrender.com/docs · **Postman Docs:** https://documenter.getpostman.com/view/37428098/2sBYPy1Wco · **Health:** https://paysplit-api-k4dl.onrender.com/health
 > **Implemented:** authentication (JWT + rotating refresh tokens with reuse lockdown, 6-digit OTP verification/reset), user profile & tier limits, Nigerian KYC (BVN/NIN + selfie liveness via Dojah sandbox), immutable audit log, double-entry ledger core, wallets, beneficiaries, split rules, Paystack adapter (`PaymentProvider`), dedicated salary account (DVA) provisioning, HMAC-SHA512 pay-in & transfer webhooks, split engine (auto-split on confirmed pay-in, manual `Run Now` + preview, immutable execution snapshots), outbound transfers with reconcile-before-retry & `APScheduler`, Admin RBAC API (including test pay-ins and reconciliation), Dashboard, ledger-backed Transaction History & Receipts (JSON/PDF), reconciled CSV/PDF Statements, post-commit deduped transactional emails via Resend, OpenAPI/Postman/cURL demo artifacts, and Render + Neon deployment config.
 
 ## Stack
@@ -80,7 +80,7 @@ uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 \
 ## OpenAPI, Postman & Demo Script
 
 - **OpenAPI 3.1 spec:** [`openapi.json`](openapi.json) (also served live at `/openapi.json` and `/docs`).
-- **Postman Collection (v2.1):** [`postman/paysplit-api.postman_collection.json`](postman/paysplit-api.postman_collection.json) (published live docs: https://documenter.getpostman.com/view/37428098/2sBYPy1BNC) — covers the complete end-to-end demo flow with automatic variable capture (`access_token`, `admin_token`, `wallet_id`, `beneficiary_id`, `transaction_id`, etc.).
+- **Postman Collection (v2.1):** [`postman/paysplit-api.postman_collection.json`](postman/paysplit-api.postman_collection.json) (published live docs: https://documenter.getpostman.com/view/37428098/2sBYPy1Wco) — covers the complete end-to-end demo flow with automatic variable capture (`access_token`, `admin_token`, `wallet_id`, `beneficiary_id`, `transaction_id`, etc.).
 - **cURL Demo Script:** [`scripts/demo_flow.sh`](scripts/demo_flow.sh) — runnable shell walkthrough of Register → Verify → Profile → KYC → Salary Account → Wallets/Beneficiary/Rules → Admin Test Pay-In → Dashboard, History, PDF Receipt & CSV/PDF Statements (requires `curl` and `jq`):
   ```bash
   BASE_URL=https://paysplit-api-k4dl.onrender.com \

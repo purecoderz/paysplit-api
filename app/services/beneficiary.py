@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.beneficiary import Beneficiary
@@ -69,7 +70,14 @@ def create_beneficiary(
         currency=user.currency,
     )
     db.add(beneficiary)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A beneficiary with this bank and account number already exists.",
+        ) from exc
 
     log_audit(
         db,
@@ -145,7 +153,14 @@ def update_beneficiary(
     if "narration" in fields:
         beneficiary.narration = payload.narration
 
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A beneficiary with this bank and account number already exists.",
+        ) from exc
     log_audit(
         db,
         actor_type=user.role,

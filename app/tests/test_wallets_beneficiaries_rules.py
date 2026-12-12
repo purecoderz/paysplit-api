@@ -629,3 +629,38 @@ def test_cross_user_isolation_returns_404_and_audit_logs_recorded(
     )
     assert benef_audit is not None
     assert "9988776655" not in str(benef_audit.details)
+
+
+def test_duplicate_beneficiary_bank_account_rejected_and_recreatable_after_delete(
+    client: TestClient, db: Session
+) -> None:
+    _, headers_a = _create_user_and_headers(db, email="dup-benef-a@example.com")
+    _, headers_b = _create_user_and_headers(db, email="dup-benef-b@example.com")
+
+    payload = {
+        "name": "Mum",
+        "category": "family",
+        "bank_name": "GTBank",
+        "bank_code": "058",
+        "account_number": "1122334455",
+    }
+    first = client.post("/api/v1/beneficiaries", json=payload, headers=headers_a)
+    assert first.status_code == 201, first.text
+    first_id = first.json()["id"]
+
+    # Same user + same bank_code + same account_number -> 409 Conflict.
+    dup = client.post(
+        "/api/v1/beneficiaries",
+        json={**payload, "name": "Mum Second Label"},
+        headers=headers_a,
+    )
+    assert dup.status_code == 409
+
+    # Another user CAN add the same bank_code + account_number.
+    other_user = client.post("/api/v1/beneficiaries", json=payload, headers=headers_b)
+    assert other_user.status_code == 201
+
+    # Soft-deleting User A's beneficiary allows User A to re-create it.
+    assert client.delete(f"/api/v1/beneficiaries/{first_id}", headers=headers_a).status_code == 204
+    recreated = client.post("/api/v1/beneficiaries", json=payload, headers=headers_a)
+    assert recreated.status_code == 201

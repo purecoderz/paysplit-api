@@ -56,6 +56,14 @@ class Beneficiary(Base):
             name="ck_beneficiaries_currency_iso3",
         ),
         Index("ix_beneficiaries_user_id", "user_id"),
+        Index(
+            "uq_beneficiaries_user_bank_account",
+            "user_id",
+            "bank_code",
+            "account_number",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

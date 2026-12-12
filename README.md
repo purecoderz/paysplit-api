@@ -144,7 +144,7 @@ Contract notes for client teams:
 ### KYC flow
 
 1. Complete the profile (`country`, `phone_number`).
-2. `POST /kyc/identity` with `{"id_type": "bvn" | "nin", "id_number": "<11 digits>"}`. The identifier goes to Dojah. Raw BVN/NIN is never stored, only a masked value (`*******1234`) and an HMAC hash.
+2. `POST /kyc/identity` with `{"id_type": "bvn" | "nin", "id_number": "<11 digits>"}`. The identifier goes to Dojah. Raw BVN/NIN is never stored, only a masked value (`*******1234`) and an HMAC hash. *(Dojah sandbox test values: NIN `70123456789`, BVN `22222222222`.)*
 3. `POST /kyc/liveness` as `multipart/form-data` with one file field named `selfie` (JPEG or PNG, up to 5 MB, checked by file signature). Errors: `413` too large, `415` not JPEG/PNG (HEIC from iPhones is rejected, so convert before upload), `422` missing field.
 4. When both stages pass, `kyc_status` becomes `approved` and `kyc_tier` becomes `1`. The change is audited and an approval email is sent.
 

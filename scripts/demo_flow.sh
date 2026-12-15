@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-BASE_URL="${BASE_URL:-https://paysplit-api-k4dl.onrender.com/}"
+BASE_URL="${BASE_URL:-https://paysplit-api-k4dl.onrender.com}"
 USER_EMAIL="${USER_EMAIL:-demo.user@example.com}"
 USER_PASSWORD="${USER_PASSWORD:-DemoPass123!}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@yourdomain.com}"

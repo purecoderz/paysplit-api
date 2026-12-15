@@ -17,6 +17,15 @@ router = APIRouter(prefix="/salary-account", tags=["Salary Account"])
     "/provision",
     response_model=SalaryAccountResponse,
     status_code=status.HTTP_200_OK,
+    summary="Provision dedicated virtual salary account (DVA)",
+    description="Provisions (or returns existing) dedicated virtual bank account via the payment provider and creates the customer's `user_salary` ledger collection account. Requires approved KYC.",
+    response_description="Dedicated salary account provisioned",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Email verification and KYC approval required"},
+        502: {"description": "Upstream payment provider returned a non-retryable error"},
+        503: {"description": "Payment provider temporarily unavailable (retryable)"},
+    },
 )
 def provision_salary_account(
     request: Request,
@@ -32,7 +41,18 @@ def provision_salary_account(
     )
 
 
-@router.get("", response_model=SalaryAccountResponse)
+@router.get(
+    "",
+    response_model=SalaryAccountResponse,
+    summary="Get provisioned salary account",
+    description="Returns the customer's dedicated virtual salary account details and ledger-derived collection balance.",
+    response_description="Salary account details",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Email verification required"},
+        404: {"description": "Dedicated salary account has not been provisioned yet"},
+    },
+)
 def get_salary_account(
     current_user: VerifiedEmailUser,
     db: DbSession,

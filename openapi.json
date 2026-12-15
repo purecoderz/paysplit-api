@@ -2,6 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PaySplit API",
+    "description": "Automated salary-splitting backend built on an append-only PostgreSQL double-entry ledger. All monetary values use integer minor units (kobo) and percentages use integer basis points (`1..10000`).",
     "version": "0.1.0"
   },
   "paths": {
@@ -10,7 +11,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Register",
+        "summary": "Register a new customer account",
+        "description": "Creates an unverified customer account and sends a 6-digit email verification code.",
         "operationId": "register_api_v1_auth_register_post",
         "requestBody": {
           "content": {
@@ -24,7 +26,7 @@
         },
         "responses": {
           "201": {
-            "description": "Successful Response",
+            "description": "Account created, verification code sent",
             "content": {
               "application/json": {
                 "schema": {
@@ -32,6 +34,12 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "An account with this email already exists"
+          },
+          "429": {
+            "description": "Rate limit exceeded (5 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -51,7 +59,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Verify Email",
+        "summary": "Verify email address with 6-digit OTP",
+        "description": "Verifies a customer's email address using the 6-digit code sent via email. Codes expire after 60 minutes and burn after 5 wrong attempts.",
         "operationId": "verify_email_api_v1_auth_verify_email_post",
         "requestBody": {
           "content": {
@@ -65,7 +74,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Email verified successfully",
             "content": {
               "application/json": {
                 "schema": {
@@ -73,6 +82,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid, expired, or burned verification code"
+          },
+          "429": {
+            "description": "Rate limit exceeded (10 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -92,7 +107,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Resend Verification",
+        "summary": "Resend email verification OTP",
+        "description": "Non-enumerating endpoint that sends a new 6-digit verification code if an unverified account exists and the 60-second cooldown has elapsed.",
         "operationId": "resend_verification_api_v1_auth_resend_verification_post",
         "requestBody": {
           "content": {
@@ -106,7 +122,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Generic confirmation returned (non-enumerating)",
             "content": {
               "application/json": {
                 "schema": {
@@ -114,6 +130,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limit exceeded (5 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -133,7 +152,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Login",
+        "summary": "Sign in and issue access and refresh tokens",
+        "description": "Authenticates a verified user and returns a 30-minute access JWT, a single-use rotating 7-day refresh token, and onboarding state.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -147,7 +167,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Authenticated; access and refresh tokens issued",
             "content": {
               "application/json": {
                 "schema": {
@@ -155,6 +175,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Invalid email or password, or deactivated account"
+          },
+          "403": {
+            "description": "Email address has not been verified yet"
+          },
+          "429": {
+            "description": "Rate limit exceeded (10 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -174,7 +203,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Refresh Tokens",
+        "summary": "Rotate refresh token and issue a new token pair",
+        "description": "Exchanges a valid single-use refresh token for a new access JWT and refresh token. Replaying an already-rotated token triggers theft detection and revokes all active sessions.",
         "operationId": "refresh_tokens_api_v1_auth_refresh_post",
         "requestBody": {
           "content": {
@@ -188,7 +218,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Tokens rotated successfully",
             "content": {
               "application/json": {
                 "schema": {
@@ -196,6 +226,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Invalid, expired, or replayed refresh token"
+          },
+          "429": {
+            "description": "Rate limit exceeded (20 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -215,7 +251,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Logout",
+        "summary": "Log out current session",
+        "description": "Revokes the submitted refresh token without signing out concurrent sessions on other devices.",
         "operationId": "logout_api_v1_auth_logout_post",
         "requestBody": {
           "content": {
@@ -229,7 +266,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Logged out successfully",
             "content": {
               "application/json": {
                 "schema": {
@@ -237,6 +274,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limit exceeded (20 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -256,7 +296,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Forgot Password",
+        "summary": "Request password reset OTP",
+        "description": "Non-enumerating endpoint that sends a 6-digit password reset code if an active account exists and the 60-second cooldown has elapsed.",
         "operationId": "forgot_password_api_v1_auth_forgot_password_post",
         "requestBody": {
           "content": {
@@ -270,7 +311,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Generic confirmation returned (non-enumerating)",
             "content": {
               "application/json": {
                 "schema": {
@@ -278,6 +319,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limit exceeded (5 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -297,7 +341,8 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Reset Password",
+        "summary": "Reset password with 6-digit OTP",
+        "description": "Updates the user's password using a valid 6-digit reset code and revokes all active refresh tokens.",
         "operationId": "reset_password_api_v1_auth_reset_password_post",
         "requestBody": {
           "content": {
@@ -311,7 +356,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Password reset successfully; active sessions revoked",
             "content": {
               "application/json": {
                 "schema": {
@@ -319,6 +364,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid, expired, or burned password reset code"
+          },
+          "429": {
+            "description": "Rate limit exceeded (10 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -338,11 +389,12 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Get Me",
+        "summary": "Get current authenticated user",
+        "description": "Returns core identity, email verification, and KYC status for the bearer access token.",
         "operationId": "get_me_api_v1_auth_me_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Authenticated user summary",
             "content": {
               "application/json": {
                 "schema": {
@@ -350,6 +402,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
           }
         },
         "security": [
@@ -364,11 +419,12 @@
         "tags": [
           "Users & Profile"
         ],
-        "summary": "Get My Profile",
+        "summary": "Get profile, salary schedule, and tier limits",
+        "description": "Returns full customer profile, next expected salary/split dates, next onboarding step, and current KYC tier disbursement limits.",
         "operationId": "get_my_profile_api_v1_users_me_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Customer profile and tier limits",
             "content": {
               "application/json": {
                 "schema": {
@@ -376,6 +432,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           }
         },
         "security": [
@@ -390,7 +452,8 @@
         "tags": [
           "Users & Profile"
         ],
-        "summary": "Setup My Profile",
+        "summary": "Complete initial profile setup",
+        "description": "Sets country (`NG`) and normalizes phone number to E.164 (`+234...`), unlocking KYC verification.",
         "operationId": "setup_my_profile_api_v1_users_me_profile_put",
         "requestBody": {
           "content": {
@@ -404,7 +467,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Profile setup saved",
             "content": {
               "application/json": {
                 "schema": {
@@ -412,6 +475,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "409": {
+            "description": "Country cannot be changed once KYC has started"
           },
           "422": {
             "description": "Validation Error",
@@ -434,7 +506,8 @@
         "tags": [
           "Users & Profile"
         ],
-        "summary": "Update My Profile",
+        "summary": "Update profile fields",
+        "description": "Partially updates name, phone number, timezone, or expected salary day.",
         "operationId": "update_my_profile_api_v1_users_me_profile_patch",
         "requestBody": {
           "content": {
@@ -448,7 +521,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Profile updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -456,6 +529,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "409": {
+            "description": "Country cannot be changed once KYC has started"
           },
           "422": {
             "description": "Validation Error",
@@ -480,7 +562,8 @@
         "tags": [
           "Users & Profile"
         ],
-        "summary": "Update My Salary Day",
+        "summary": "Set expected monthly salary day",
+        "description": "Sets expected payday (`1..31`; short months clamp to the last calendar day). Informational only\u2014never triggers a split without confirmed salary funds.",
         "operationId": "update_my_salary_day_api_v1_users_me_salary_day_put",
         "requestBody": {
           "content": {
@@ -494,7 +577,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Expected salary day updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -502,6 +585,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           },
           "422": {
             "description": "Validation Error",
@@ -526,11 +615,12 @@
         "tags": [
           "KYC"
         ],
-        "summary": "Get Requirements",
+        "summary": "Get KYC requirements for user's country",
+        "description": "Returns supported identity types (`bvn`, `nin`) and liveness requirements for the user's configured country.",
         "operationId": "get_requirements_api_v1_kyc_requirements_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Regional KYC requirements",
             "content": {
               "application/json": {
                 "schema": {
@@ -538,6 +628,15 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Profile incomplete (country/phone missing) or unsupported country"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           }
         },
         "security": [
@@ -552,11 +651,12 @@
         "tags": [
           "KYC"
         ],
-        "summary": "Get Status",
+        "summary": "Get current KYC status and next step",
+        "description": "Returns per-stage identity and liveness status, masked ID, liveness score, KYC tier, and actionable `next_step`.",
         "operationId": "get_status_api_v1_kyc_status_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Current KYC verification status",
             "content": {
               "application/json": {
                 "schema": {
@@ -564,6 +664,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           }
         },
         "security": [
@@ -578,7 +684,8 @@
         "tags": [
           "KYC"
         ],
-        "summary": "Submit Identity",
+        "summary": "Submit BVN or NIN for identity verification",
+        "description": "Verifies an 11-digit Nigerian BVN or NIN via the regional KYC provider. Raw identifiers are never stored\u2014only a masked value and HMAC digest.",
         "operationId": "submit_identity_api_v1_kyc_identity_post",
         "requestBody": {
           "content": {
@@ -592,7 +699,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Identity verification processed",
             "content": {
               "application/json": {
                 "schema": {
@@ -600,6 +707,27 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Profile incomplete or unsupported country"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "409": {
+            "description": "Identity stage or full KYC is already approved"
+          },
+          "429": {
+            "description": "Per-user rate limit (5/min) or maximum KYC attempts (6) reached"
+          },
+          "502": {
+            "description": "Upstream verification provider returned a non-retryable error"
+          },
+          "503": {
+            "description": "Verification provider temporarily unavailable (retryable)"
           },
           "422": {
             "description": "Validation Error",
@@ -624,7 +752,8 @@
         "tags": [
           "KYC"
         ],
-        "summary": "Submit Liveness",
+        "summary": "Upload selfie for ML liveness verification",
+        "description": "Accepts a `multipart/form-data` JPEG or PNG selfie (`<= 5 MB`, checked by file signature). Passing both identity and liveness sets `kyc_status = approved` (`kyc_tier = 1`).",
         "operationId": "submit_liveness_api_v1_kyc_liveness_post",
         "requestBody": {
           "content": {
@@ -638,7 +767,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Liveness check processed",
             "content": {
               "application/json": {
                 "schema": {
@@ -646,6 +775,33 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Profile incomplete or identity verification not yet approved"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "409": {
+            "description": "KYC verification is already approved"
+          },
+          "413": {
+            "description": "Selfie image exceeds 5 MB limit"
+          },
+          "415": {
+            "description": "Unsupported media type (must be JPEG or PNG)"
+          },
+          "429": {
+            "description": "Per-user rate limit (5/min) or maximum KYC attempts (6) reached"
+          },
+          "502": {
+            "description": "Upstream verification provider returned a non-retryable error"
+          },
+          "503": {
+            "description": "Verification provider temporarily unavailable (retryable)"
           },
           "422": {
             "description": "Validation Error",
@@ -670,11 +826,12 @@
         "tags": [
           "Salary Account"
         ],
-        "summary": "Provision Salary Account",
+        "summary": "Provision dedicated virtual salary account (DVA)",
+        "description": "Provisions (or returns existing) dedicated virtual bank account via the payment provider and creates the customer's `user_salary` ledger collection account. Requires approved KYC.",
         "operationId": "provision_salary_account_api_v1_salary_account_provision_post",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Dedicated salary account provisioned",
             "content": {
               "application/json": {
                 "schema": {
@@ -682,6 +839,18 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification and KYC approval required"
+          },
+          "502": {
+            "description": "Upstream payment provider returned a non-retryable error"
+          },
+          "503": {
+            "description": "Payment provider temporarily unavailable (retryable)"
           }
         },
         "security": [
@@ -696,11 +865,12 @@
         "tags": [
           "Salary Account"
         ],
-        "summary": "Get Salary Account",
+        "summary": "Get provisioned salary account",
+        "description": "Returns the customer's dedicated virtual salary account details and ledger-derived collection balance.",
         "operationId": "get_salary_account_api_v1_salary_account_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Salary account details",
             "content": {
               "application/json": {
                 "schema": {
@@ -708,6 +878,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Dedicated salary account has not been provisioned yet"
           }
         },
         "security": [
@@ -722,7 +901,8 @@
         "tags": [
           "Banks"
         ],
-        "summary": "List Banks",
+        "summary": "List supported banks",
+        "description": "Fetches the directory of supported banks and bank codes from the payment provider.",
         "operationId": "list_banks_api_v1_banks_get",
         "security": [
           {
@@ -745,7 +925,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "List of supported banks",
             "content": {
               "application/json": {
                 "schema": {
@@ -757,6 +937,18 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "502": {
+            "description": "Upstream payment provider returned a non-retryable error"
+          },
+          "503": {
+            "description": "Payment provider temporarily unavailable (retryable)"
           },
           "422": {
             "description": "Validation Error",
@@ -776,11 +968,12 @@
         "tags": [
           "Wallets"
         ],
-        "summary": "List Wallets",
+        "summary": "List customer wallets",
+        "description": "Lists all active wallets owned by the customer with ledger-derived balances, target progress, and linked split rules.",
         "operationId": "list_wallets_api_v1_wallets_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "List of wallets",
             "content": {
               "application/json": {
                 "schema": {
@@ -792,6 +985,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           }
         },
         "security": [
@@ -804,7 +1003,8 @@
         "tags": [
           "Wallets"
         ],
-        "summary": "Create Wallet",
+        "summary": "Create an internal savings wallet",
+        "description": "Creates a named savings wallet and provisions its dedicated `user_wallet` ledger account starting at `0` kobo.",
         "operationId": "create_wallet_api_v1_wallets_post",
         "requestBody": {
           "content": {
@@ -818,7 +1018,7 @@
         },
         "responses": {
           "201": {
-            "description": "Successful Response",
+            "description": "Wallet created",
             "content": {
               "application/json": {
                 "schema": {
@@ -826,6 +1026,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "409": {
+            "description": "A wallet with this name already exists"
           },
           "422": {
             "description": "Validation Error",
@@ -850,7 +1059,8 @@
         "tags": [
           "Wallets"
         ],
-        "summary": "Get Wallet",
+        "summary": "Get wallet details",
+        "description": "Returns a single wallet's ledger-derived balance, target progress percentage, and linked split rule.",
         "operationId": "get_wallet_api_v1_wallets__wallet_id__get",
         "security": [
           {
@@ -871,7 +1081,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Wallet details",
             "content": {
               "application/json": {
                 "schema": {
@@ -879,6 +1089,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Wallet not found"
           },
           "422": {
             "description": "Validation Error",
@@ -896,7 +1115,8 @@
         "tags": [
           "Wallets"
         ],
-        "summary": "Update Wallet",
+        "summary": "Update wallet",
+        "description": "Partially updates a wallet's name, category, description, or informational savings target.",
         "operationId": "update_wallet_api_v1_wallets__wallet_id__patch",
         "security": [
           {
@@ -927,7 +1147,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Wallet updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -935,6 +1155,18 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Wallet not found"
+          },
+          "409": {
+            "description": "A wallet with this name already exists"
           },
           "422": {
             "description": "Validation Error",
@@ -952,7 +1184,8 @@
         "tags": [
           "Wallets"
         ],
-        "summary": "Delete Wallet",
+        "summary": "Soft-delete wallet",
+        "description": "Soft-deletes a wallet only if its ledger balance is `0` and no non-deleted split rule points to it.",
         "operationId": "delete_wallet_api_v1_wallets__wallet_id__delete",
         "security": [
           {
@@ -973,7 +1206,19 @@
         ],
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "Wallet deleted"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Wallet not found"
+          },
+          "409": {
+            "description": "Wallet has a non-zero balance or a linked split rule"
           },
           "422": {
             "description": "Validation Error",
@@ -993,7 +1238,8 @@
         "tags": [
           "Beneficiaries"
         ],
-        "summary": "Resolve Beneficiary Account",
+        "summary": "Resolve bank account holder name",
+        "description": "Verifies a 10-digit bank account number against the payment provider and returns the resolved account holder name.",
         "operationId": "resolve_beneficiary_account_api_v1_beneficiaries_resolve_account_post",
         "requestBody": {
           "content": {
@@ -1007,7 +1253,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Bank account resolved",
             "content": {
               "application/json": {
                 "schema": {
@@ -1016,15 +1262,20 @@
               }
             }
           },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
           "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
+            "description": "Invalid or unresolvable bank account number"
+          },
+          "502": {
+            "description": "Upstream payment provider returned a non-retryable error"
+          },
+          "503": {
+            "description": "Payment provider temporarily unavailable (retryable)"
           }
         },
         "security": [
@@ -1039,11 +1290,12 @@
         "tags": [
           "Beneficiaries"
         ],
-        "summary": "List Beneficiaries",
+        "summary": "List customer beneficiaries",
+        "description": "Lists all active beneficiaries owned by the customer with masked account numbers.",
         "operationId": "list_beneficiaries_api_v1_beneficiaries_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "List of beneficiaries",
             "content": {
               "application/json": {
                 "schema": {
@@ -1055,6 +1307,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           }
         },
         "security": [
@@ -1067,7 +1325,8 @@
         "tags": [
           "Beneficiaries"
         ],
-        "summary": "Create Beneficiary",
+        "summary": "Create an external transfer beneficiary",
+        "description": "Saves an external bank recipient. Account numbers are always masked in API responses (`******6789`). Creating a beneficiary never triggers a transfer.",
         "operationId": "create_beneficiary_api_v1_beneficiaries_post",
         "requestBody": {
           "content": {
@@ -1081,7 +1340,7 @@
         },
         "responses": {
           "201": {
-            "description": "Successful Response",
+            "description": "Beneficiary created",
             "content": {
               "application/json": {
                 "schema": {
@@ -1089,6 +1348,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "409": {
+            "description": "A beneficiary with this bank and account number already exists"
           },
           "422": {
             "description": "Validation Error",
@@ -1113,7 +1381,8 @@
         "tags": [
           "Beneficiaries"
         ],
-        "summary": "Get Beneficiary",
+        "summary": "Get beneficiary details",
+        "description": "Returns a single beneficiary with masked account number and any linked split rule.",
         "operationId": "get_beneficiary_api_v1_beneficiaries__beneficiary_id__get",
         "security": [
           {
@@ -1134,7 +1403,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Beneficiary details",
             "content": {
               "application/json": {
                 "schema": {
@@ -1142,6 +1411,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Beneficiary not found"
           },
           "422": {
             "description": "Validation Error",
@@ -1159,7 +1437,8 @@
         "tags": [
           "Beneficiaries"
         ],
-        "summary": "Update Beneficiary",
+        "summary": "Update beneficiary",
+        "description": "Partially updates a beneficiary's name, category, bank details, or transfer narration.",
         "operationId": "update_beneficiary_api_v1_beneficiaries__beneficiary_id__patch",
         "security": [
           {
@@ -1190,7 +1469,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Beneficiary updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -1198,6 +1477,18 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Beneficiary not found"
+          },
+          "409": {
+            "description": "A beneficiary with this bank and account number already exists"
           },
           "422": {
             "description": "Validation Error",
@@ -1215,7 +1506,8 @@
         "tags": [
           "Beneficiaries"
         ],
-        "summary": "Delete Beneficiary",
+        "summary": "Soft-delete beneficiary",
+        "description": "Soft-deletes a beneficiary only if no non-deleted split rule points to it.",
         "operationId": "delete_beneficiary_api_v1_beneficiaries__beneficiary_id__delete",
         "security": [
           {
@@ -1236,7 +1528,19 @@
         ],
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "Beneficiary deleted"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Beneficiary not found"
+          },
+          "409": {
+            "description": "Beneficiary is referenced by a non-deleted split rule"
           },
           "422": {
             "description": "Validation Error",
@@ -1256,7 +1560,8 @@
         "tags": [
           "Split Rules"
         ],
-        "summary": "Create Split Rule",
+        "summary": "Create a draft salary split rule",
+        "description": "Creates a `draft` split rule targeting either a wallet or a beneficiary (`fixed` kobo amount or `percentage` in basis points `1..10000`, priority `1..10`). Maximum one non-deleted rule per destination.",
         "operationId": "create_split_rule_api_v1_split_rules_post",
         "security": [
           {
@@ -1275,7 +1580,7 @@
         },
         "responses": {
           "201": {
-            "description": "Successful Response",
+            "description": "Draft split rule created",
             "content": {
               "application/json": {
                 "schema": {
@@ -1283,6 +1588,18 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Target wallet or beneficiary not found"
+          },
+          "409": {
+            "description": "A split rule already exists for this destination"
           },
           "422": {
             "description": "Validation Error",
@@ -1300,7 +1617,8 @@
         "tags": [
           "Split Rules"
         ],
-        "summary": "List Split Rules",
+        "summary": "List split rules",
+        "description": "Lists the customer's split rules ordered by priority, optionally filtered by status (`all`, `draft`, `active`, `paused`).",
         "operationId": "list_split_rules_api_v1_split_rules_get",
         "security": [
           {
@@ -1327,7 +1645,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "List of split rules",
             "content": {
               "application/json": {
                 "schema": {
@@ -1339,6 +1657,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           },
           "422": {
             "description": "Validation Error",
@@ -1358,7 +1682,8 @@
         "tags": [
           "Split Rules"
         ],
-        "summary": "Get Split Rule",
+        "summary": "Get split rule details",
+        "description": "Returns a single split rule owned by the customer.",
         "operationId": "get_split_rule_api_v1_split_rules__rule_id__get",
         "security": [
           {
@@ -1379,7 +1704,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Split rule details",
             "content": {
               "application/json": {
                 "schema": {
@@ -1387,6 +1712,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Split rule not found"
           },
           "422": {
             "description": "Validation Error",
@@ -1404,7 +1738,8 @@
         "tags": [
           "Split Rules"
         ],
-        "summary": "Update Split Rule",
+        "summary": "Update split rule",
+        "description": "Updates rule name, destination, method, value, or priority. If the rule is active, ensures total active percentage rules remain `<= 10000` bps (100%).",
         "operationId": "update_split_rule_api_v1_split_rules__rule_id__patch",
         "security": [
           {
@@ -1435,7 +1770,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Split rule updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -1443,6 +1778,21 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Total active percentage rules would exceed 100% (10000 bps)"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Split rule or target destination not found"
+          },
+          "409": {
+            "description": "A split rule already exists for the target destination"
           },
           "422": {
             "description": "Validation Error",
@@ -1460,7 +1810,8 @@
         "tags": [
           "Split Rules"
         ],
-        "summary": "Delete Split Rule",
+        "summary": "Soft-delete split rule",
+        "description": "Soft-deletes a split rule without altering historical split execution snapshots.",
         "operationId": "delete_split_rule_api_v1_split_rules__rule_id__delete",
         "security": [
           {
@@ -1481,7 +1832,16 @@
         ],
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "Split rule deleted"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Split rule not found"
           },
           "422": {
             "description": "Validation Error",
@@ -1501,7 +1861,8 @@
         "tags": [
           "Split Rules"
         ],
-        "summary": "Activate Split Rule",
+        "summary": "Activate a draft split rule",
+        "description": "Transitions a `draft` rule to `active` so it runs on confirmed salary inflows. Requires approved KYC and active percentage total `<= 10000` bps.",
         "operationId": "activate_split_rule_api_v1_split_rules__rule_id__activate_post",
         "security": [
           {
@@ -1522,7 +1883,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Split rule activated",
             "content": {
               "application/json": {
                 "schema": {
@@ -1530,6 +1891,21 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Total active percentage rules would exceed 100% (10000 bps)"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification and KYC approval required"
+          },
+          "404": {
+            "description": "Split rule or target destination not found"
+          },
+          "409": {
+            "description": "Rule is paused; use /resume instead"
           },
           "422": {
             "description": "Validation Error",
@@ -1549,7 +1925,8 @@
         "tags": [
           "Split Rules"
         ],
-        "summary": "Pause Split Rule",
+        "summary": "Pause an active split rule",
+        "description": "Transitions an `active` rule to `paused` so it is skipped during automatic and manual splits.",
         "operationId": "pause_split_rule_api_v1_split_rules__rule_id__pause_post",
         "security": [
           {
@@ -1570,7 +1947,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Split rule paused",
             "content": {
               "application/json": {
                 "schema": {
@@ -1578,6 +1955,18 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Split rule not found"
+          },
+          "409": {
+            "description": "Draft rules cannot be paused; activate the rule first"
           },
           "422": {
             "description": "Validation Error",
@@ -1597,7 +1986,8 @@
         "tags": [
           "Split Rules"
         ],
-        "summary": "Resume Split Rule",
+        "summary": "Resume a paused split rule",
+        "description": "Transitions a `paused` rule back to `active`. Requires approved KYC and active percentage total `<= 10000` bps.",
         "operationId": "resume_split_rule_api_v1_split_rules__rule_id__resume_post",
         "security": [
           {
@@ -1618,7 +2008,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Split rule resumed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1626,6 +2016,21 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Total active percentage rules would exceed 100% (10000 bps)"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification and KYC approval required"
+          },
+          "404": {
+            "description": "Split rule or target destination not found"
+          },
+          "409": {
+            "description": "Draft rules cannot be resumed; use /activate instead"
           },
           "422": {
             "description": "Validation Error",
@@ -1645,11 +2050,12 @@
         "tags": [
           "Splits"
         ],
-        "summary": "Run Now Preview Route",
+        "summary": "Preview manual salary split (Run Now dry run)",
+        "description": "Simulates evaluating active split rules against currently unallocated confirmed salary funds without mutating the ledger. Returns `can_execute = false` with an explanation when no split can run.",
         "operationId": "run_now_preview_route_api_v1_splits_run_now_preview_post",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Manual split preview calculated",
             "content": {
               "application/json": {
                 "schema": {
@@ -1657,6 +2063,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification and KYC approval required"
           }
         },
         "security": [
@@ -1671,7 +2083,8 @@
         "tags": [
           "Splits"
         ],
-        "summary": "Run Now Execute Route",
+        "summary": "Execute manual salary split (Run Now)",
+        "description": "Locks unallocated salary inflows `FOR UPDATE` and splits only `(amount - allocated_amount)` so automatic and manual runs can never double-allocate. Idempotent per `Idempotency-Key`.",
         "operationId": "run_now_execute_route_api_v1_splits_run_now_post",
         "security": [
           {
@@ -1691,7 +2104,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Successful Response",
+            "description": "Manual split executed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1699,6 +2112,18 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Blank Idempotency-Key header"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification and KYC approval required"
+          },
+          "409": {
+            "description": "No active salary account, no unallocated confirmed salary funds, or no active split rules"
           },
           "422": {
             "description": "Validation Error",
@@ -1718,7 +2143,8 @@
         "tags": [
           "Splits"
         ],
-        "summary": "List Splits Route",
+        "summary": "List split executions",
+        "description": "Returns paginated automatic and manual split executions for the customer.",
         "operationId": "list_splits_route_api_v1_splits_get",
         "security": [
           {
@@ -1752,7 +2178,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Paginated split executions",
             "content": {
               "application/json": {
                 "schema": {
@@ -1760,6 +2186,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           },
           "422": {
             "description": "Validation Error",
@@ -1779,7 +2211,8 @@
         "tags": [
           "Splits"
         ],
-        "summary": "Get Split Route",
+        "summary": "Get split execution details",
+        "description": "Returns a single split execution including immutable rule snapshots and per-allocation statuses/skip reasons.",
         "operationId": "get_split_route_api_v1_splits__execution_id__get",
         "security": [
           {
@@ -1800,7 +2233,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Split execution details",
             "content": {
               "application/json": {
                 "schema": {
@@ -1808,6 +2241,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Split execution not found"
           },
           "422": {
             "description": "Validation Error",
@@ -1827,11 +2269,12 @@
         "tags": [
           "Dashboard"
         ],
-        "summary": "Read Dashboard",
+        "summary": "Get customer financial dashboard",
+        "description": "Returns ledger-derived confirmed salary received, successful allocations, wallet balances, remaining collection balance, in-transit transfers, recent splits, and recent transactions (never double-counting internal allocations as income).",
         "operationId": "read_dashboard_api_v1_dashboard_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Customer dashboard summary",
             "content": {
               "application/json": {
                 "schema": {
@@ -1839,6 +2282,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           }
         },
         "security": [
@@ -1853,7 +2302,8 @@
         "tags": [
           "Transactions & Statements"
         ],
-        "summary": "Read Transactions",
+        "summary": "List transaction history",
+        "description": "Returns paginated, filterable ledger-backed transaction history with masked counterparty account numbers.",
         "operationId": "read_transactions_api_v1_transactions_get",
         "security": [
           {
@@ -2004,7 +2454,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Paginated transaction list",
             "content": {
               "application/json": {
                 "schema": {
@@ -2012,6 +2462,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
           },
           "422": {
             "description": "Validation Error",
@@ -2031,7 +2487,8 @@
         "tags": [
           "Transactions & Statements"
         ],
-        "summary": "Read Transaction Detail",
+        "summary": "Get transaction details",
+        "description": "Returns details for a single transaction owned by the customer.",
         "operationId": "read_transaction_detail_api_v1_transactions__transaction_id__get",
         "security": [
           {
@@ -2052,7 +2509,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Transaction details",
             "content": {
               "application/json": {
                 "schema": {
@@ -2060,6 +2517,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Transaction not found"
           },
           "422": {
             "description": "Validation Error",
@@ -2079,7 +2545,8 @@
         "tags": [
           "Transactions & Statements"
         ],
-        "summary": "Download Transaction Receipt",
+        "summary": "Download completed transaction receipt (PDF or JSON)",
+        "description": "Generates a receipt for a completed transaction as a pure-Python PDF 1.4 file (`format=pdf`) or structured JSON (`format=json`).",
         "operationId": "download_transaction_receipt_api_v1_transactions__transaction_id__receipt_get",
         "security": [
           {
@@ -2114,7 +2581,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Completed transaction receipt returned as PDF or JSON",
             "content": {
               "application/json": {
                 "schema": {
@@ -2123,6 +2590,18 @@
               },
               "application/pdf": {}
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
+          "404": {
+            "description": "Transaction not found"
+          },
+          "409": {
+            "description": "Receipts are only available for completed transactions"
           },
           "422": {
             "description": "Validation Error",
@@ -2142,7 +2621,8 @@
         "tags": [
           "Transactions & Statements"
         ],
-        "summary": "Download Statement",
+        "summary": "Download ledger-reconciled account statement (CSV or PDF)",
+        "description": "Generates a date-bounded (`date_from`..`date_to`) account statement reconciled against ledger-derived opening and closing balances.",
         "operationId": "download_statement_api_v1_statements_get",
         "security": [
           {
@@ -2187,7 +2667,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Ledger-reconciled account statement returned as CSV or PDF",
             "content": {
               "application/json": {
                 "schema": {}
@@ -2196,15 +2676,14 @@
               "application/pdf": {}
             }
           },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Email verification required"
+          },
           "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
+            "description": "Invalid date range (e.g. `date_from > date_to` or exceeds maximum window)"
           }
         }
       }
@@ -2214,7 +2693,8 @@
         "tags": [
           "Webhooks"
         ],
-        "summary": "Receive Payment Webhook",
+        "summary": "Receive signed payment and transfer webhooks",
+        "description": "Verifies the raw-body HMAC signature (`x-paystack-signature`), deduplicates on `(provider, provider_event_id)` and `(provider, provider_reference)`, atomically posts double-entry ledger entries, triggers auto-splits on confirmed DVA pay-ins, and settles or reverses outbound transfers without ever regressing a finalized state.",
         "operationId": "receive_payment_webhook_api_v1_webhooks_payments__provider__post",
         "parameters": [
           {
@@ -2229,7 +2709,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Webhook acknowledged (`processed`, `duplicate`, or `ignored`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2237,6 +2717,18 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Malformed webhook JSON or invalid payload fields"
+          },
+          "401": {
+            "description": "Missing or invalid HMAC webhook signature"
+          },
+          "404": {
+            "description": "Unsupported payment provider"
+          },
+          "499": {
+            "description": "Client disconnected before request body completed"
           },
           "422": {
             "description": "Validation Error",
@@ -2256,7 +2748,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Login",
+        "summary": "Admin sign in",
+        "description": "Authenticates an administrator account and issues admin-scoped access and refresh tokens. Customer accounts are rejected with `403`.",
         "operationId": "admin_login_api_v1_admin_auth_login_post",
         "requestBody": {
           "content": {
@@ -2270,7 +2763,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Admin authenticated; tokens issued",
             "content": {
               "application/json": {
                 "schema": {
@@ -2278,6 +2771,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Invalid email or password, or deactivated account"
+          },
+          "403": {
+            "description": "Email unverified or admin privileges required"
+          },
+          "429": {
+            "description": "Rate limit exceeded (10 requests / 60s per IP)"
           },
           "422": {
             "description": "Validation Error",
@@ -2297,11 +2799,12 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Me",
+        "summary": "Get current admin profile",
+        "description": "Returns profile details for the authenticated administrator.",
         "operationId": "admin_me_api_v1_admin_me_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Admin profile",
             "content": {
               "application/json": {
                 "schema": {
@@ -2309,6 +2812,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
           }
         },
         "security": [
@@ -2321,7 +2830,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Update Me",
+        "summary": "Update current admin profile",
+        "description": "Partially updates the authenticated administrator's name or phone number.",
         "operationId": "admin_update_me_api_v1_admin_me_patch",
         "requestBody": {
           "content": {
@@ -2335,7 +2845,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Admin profile updated",
             "content": {
               "application/json": {
                 "schema": {
@@ -2343,6 +2853,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
           },
           "422": {
             "description": "Validation Error",
@@ -2367,11 +2883,12 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Overview",
+        "summary": "Get platform overview metrics",
+        "description": "Returns customer-only user counts and total confirmed salary inflows.",
         "operationId": "admin_overview_api_v1_admin_overview_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Platform overview metrics",
             "content": {
               "application/json": {
                 "schema": {
@@ -2379,6 +2896,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
           }
         },
         "security": [
@@ -2393,7 +2916,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin List Users",
+        "summary": "List customer users",
+        "description": "Lists customer accounts with masked emails, KYC status/tier, and test pay-in eligibility.",
         "operationId": "admin_list_users_api_v1_admin_users_get",
         "security": [
           {
@@ -2461,7 +2985,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Paginated customer user list",
             "content": {
               "application/json": {
                 "schema": {
@@ -2469,6 +2993,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
           },
           "422": {
             "description": "Validation Error",
@@ -2488,7 +3018,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Get User Detail",
+        "summary": "Get customer user details",
+        "description": "Returns masked customer details, salary account, wallets, beneficiaries, split rules, and recent split executions.",
         "operationId": "admin_get_user_detail_api_v1_admin_users__user_id__get",
         "security": [
           {
@@ -2509,7 +3040,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Customer detail view",
             "content": {
               "application/json": {
                 "schema": {
@@ -2517,6 +3048,15 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
+          },
+          "404": {
+            "description": "Customer user not found"
           },
           "422": {
             "description": "Validation Error",
@@ -2536,7 +3076,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin List Salary Transactions",
+        "summary": "List confirmed salary inflows",
+        "description": "Lists confirmed salary inflow transactions across customers with optional user, status, test-flag, and date filters.",
         "operationId": "admin_list_salary_transactions_api_v1_admin_salary_transactions_get",
         "security": [
           {
@@ -2654,7 +3195,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Paginated salary inflow transactions",
             "content": {
               "application/json": {
                 "schema": {
@@ -2662,6 +3203,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
           },
           "422": {
             "description": "Validation Error",
@@ -2681,7 +3228,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Create Payin",
+        "summary": "Trigger admin test salary pay-in",
+        "description": "Simulates a confirmed salary deposit for an eligible KYC-approved customer by routing a signed payload through the exact same payment webhook handler (`sk_test_` keys only). Idempotent per `Idempotency-Key`.",
         "operationId": "admin_create_payin_api_v1_admin_pay_ins_post",
         "security": [
           {
@@ -2719,7 +3267,7 @@
         },
         "responses": {
           "201": {
-            "description": "Successful Response",
+            "description": "Admin test pay-in processed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2727,6 +3275,18 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Target user ineligible, currency mismatch, or test pay-in disabled on live keys"
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
+          },
+          "404": {
+            "description": "Target customer user not found"
           },
           "422": {
             "description": "Validation Error",
@@ -2744,7 +3304,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin List Payin Runs",
+        "summary": "List admin test pay-in runs",
+        "description": "Returns paginated history of admin-triggered test salary pay-in runs.",
         "operationId": "admin_list_payin_runs_api_v1_admin_pay_ins_get",
         "security": [
           {
@@ -2795,7 +3356,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Paginated admin test pay-in runs",
             "content": {
               "application/json": {
                 "schema": {
@@ -2803,6 +3364,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
           },
           "422": {
             "description": "Validation Error",
@@ -2822,7 +3389,8 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Get Reconciliation",
+        "summary": "Inspect outbound transfer reconciliation queue",
+        "description": "Lists outbound transfers currently pending, retrying, or failed along with summary counts.",
         "operationId": "admin_get_reconciliation_api_v1_admin_reconciliation_get",
         "security": [
           {
@@ -2845,7 +3413,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Transfer reconciliation overview",
             "content": {
               "application/json": {
                 "schema": {
@@ -2853,6 +3421,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
           },
           "422": {
             "description": "Validation Error",
@@ -2872,11 +3446,12 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Admin Run Reconciliation",
+        "summary": "Run outbound transfer reconciliation pass",
+        "description": "Executes an on-demand reconcile-before-retry pass: queries the payment provider for uncertain transfers before settling, reversing, or safely retrying with the existing idempotency key.",
         "operationId": "admin_run_reconciliation_api_v1_admin_reconciliation_run_post",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Reconciliation pass completed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2884,6 +3459,12 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token"
+          },
+          "403": {
+            "description": "Admin privileges required"
           }
         },
         "security": [
@@ -2898,16 +3479,20 @@
         "tags": [
           "Health"
         ],
-        "summary": "Health Check",
+        "summary": "Service and database health check",
+        "description": "Executes a live `SELECT 1` probe against PostgreSQL to verify database connectivity.",
         "operationId": "health_check_health_get",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Service and database are healthy",
             "content": {
               "application/json": {
                 "schema": {}
               }
             }
+          },
+          "503": {
+            "description": "Database is unreachable"
           }
         }
       }
@@ -7311,5 +7896,63 @@
         "scheme": "bearer"
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Service and PostgreSQL readiness probe."
+    },
+    {
+      "name": "Auth",
+      "description": "Registration, 6-digit OTP verification, JWT login, single-use refresh rotation, and password reset."
+    },
+    {
+      "name": "Users & Profile",
+      "description": "Customer profile onboarding, expected salary schedule, and KYC tier limits."
+    },
+    {
+      "name": "KYC",
+      "description": "Regional Nigerian BVN/NIN verification and multipart selfie ML liveness."
+    },
+    {
+      "name": "Salary Account",
+      "description": "Dedicated Virtual Account (DVA) provisioning and collection balance."
+    },
+    {
+      "name": "Banks",
+      "description": "Supported bank directory via PaymentProvider."
+    },
+    {
+      "name": "Wallets",
+      "description": "Internal savings wallets with ledger-derived balances."
+    },
+    {
+      "name": "Beneficiaries",
+      "description": "Bank account resolution and external transfer recipients (account numbers masked)."
+    },
+    {
+      "name": "Split Rules",
+      "description": "Priority-ordered percentage and fixed salary allocation rules."
+    },
+    {
+      "name": "Splits",
+      "description": "Manual Run Now preview/execution and immutable split execution history."
+    },
+    {
+      "name": "Dashboard",
+      "description": "Ledger-derived financial overview separating income, allocations, wallets, remainder, and in-transit funds."
+    },
+    {
+      "name": "Transactions & Statements",
+      "description": "Paginated transaction history, PDF/JSON receipts, and ledger-reconciled CSV/PDF statements."
+    },
+    {
+      "name": "Admin",
+      "description": "Role-isolated admin metrics, user inspection, test pay-ins, and transfer reconciliation."
+    },
+    {
+      "name": "Webhooks",
+      "description": "HMAC-SHA512 verified, idempotent payment and transfer webhooks."
+    }
+  ]
 }

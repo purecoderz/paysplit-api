@@ -47,6 +47,14 @@ router = APIRouter(prefix="/admin", tags=["Admin"])
 @router.post(
     "/auth/login",
     response_model=TokenResponse,
+    summary="Admin sign in",
+    description="Authenticates an administrator account and issues admin-scoped access and refresh tokens. Customer accounts are rejected with `403`.",
+    response_description="Admin authenticated; tokens issued",
+    responses={
+        401: {"description": "Invalid email or password, or deactivated account"},
+        403: {"description": "Email unverified or admin privileges required"},
+        429: {"description": "Rate limit exceeded (10 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("admin_login", max_requests=10, window_seconds=60))],
 )
 def admin_login(
@@ -57,12 +65,32 @@ def admin_login(
     return login_admin(db, payload=payload, ip_address=get_client_ip(request))
 
 
-@router.get("/me", response_model=AdminProfileResponse)
+@router.get(
+    "/me",
+    response_model=AdminProfileResponse,
+    summary="Get current admin profile",
+    description="Returns profile details for the authenticated administrator.",
+    response_description="Admin profile",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+    },
+)
 def admin_me(admin: AdminUser) -> AdminProfileResponse:
     return AdminProfileResponse.model_validate(admin)
 
 
-@router.patch("/me", response_model=AdminProfileResponse)
+@router.patch(
+    "/me",
+    response_model=AdminProfileResponse,
+    summary="Update current admin profile",
+    description="Partially updates the authenticated administrator's name or phone number.",
+    response_description="Admin profile updated",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+    },
+)
 def admin_update_me(
     payload: AdminProfileUpdateRequest,
     request: Request,
@@ -75,7 +103,17 @@ def admin_update_me(
     return AdminProfileResponse.model_validate(updated)
 
 
-@router.get("/overview", response_model=AdminOverviewResponse)
+@router.get(
+    "/overview",
+    response_model=AdminOverviewResponse,
+    summary="Get platform overview metrics",
+    description="Returns customer-only user counts and total confirmed salary inflows.",
+    response_description="Platform overview metrics",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+    },
+)
 def admin_overview(
     _admin: AdminUser,
     db: DbSession,
@@ -83,7 +121,17 @@ def admin_overview(
     return get_admin_overview(db)
 
 
-@router.get("/users", response_model=AdminUserListResponse)
+@router.get(
+    "/users",
+    response_model=AdminUserListResponse,
+    summary="List customer users",
+    description="Lists customer accounts with masked emails, KYC status/tier, and test pay-in eligibility.",
+    response_description="Paginated customer user list",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+    },
+)
 def admin_list_users(
     _admin: AdminUser,
     db: DbSession,
@@ -97,7 +145,18 @@ def admin_list_users(
     )
 
 
-@router.get("/users/{user_id}", response_model=AdminUserDetailResponse)
+@router.get(
+    "/users/{user_id}",
+    response_model=AdminUserDetailResponse,
+    summary="Get customer user details",
+    description="Returns masked customer details, salary account, wallets, beneficiaries, split rules, and recent split executions.",
+    response_description="Customer detail view",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+        404: {"description": "Customer user not found"},
+    },
+)
 def admin_get_user_detail(
     user_id: UUID,
     _admin: AdminUser,
@@ -107,7 +166,15 @@ def admin_get_user_detail(
 
 
 @router.get(
-    "/salary-transactions", response_model=AdminSalaryTransactionListResponse
+    "/salary-transactions",
+    response_model=AdminSalaryTransactionListResponse,
+    summary="List confirmed salary inflows",
+    description="Lists confirmed salary inflow transactions across customers with optional user, status, test-flag, and date filters.",
+    response_description="Paginated salary inflow transactions",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+    },
 )
 def admin_list_salary_transactions(
     _admin: AdminUser,
@@ -136,6 +203,15 @@ def admin_list_salary_transactions(
     "/pay-ins",
     response_model=AdminPayInRunResponse,
     status_code=status.HTTP_201_CREATED,
+    summary="Trigger admin test salary pay-in",
+    description="Simulates a confirmed salary deposit for an eligible KYC-approved customer by routing a signed payload through the exact same payment webhook handler (`sk_test_` keys only). Idempotent per `Idempotency-Key`.",
+    response_description="Admin test pay-in processed",
+    responses={
+        400: {"description": "Target user ineligible, currency mismatch, or test pay-in disabled on live keys"},
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+        404: {"description": "Target customer user not found"},
+    },
 )
 def admin_create_payin(
     payload: AdminPayInCreateRequest,
@@ -157,7 +233,17 @@ def admin_create_payin(
     )
 
 
-@router.get("/pay-ins", response_model=AdminPayInRunListResponse)
+@router.get(
+    "/pay-ins",
+    response_model=AdminPayInRunListResponse,
+    summary="List admin test pay-in runs",
+    description="Returns paginated history of admin-triggered test salary pay-in runs.",
+    response_description="Paginated admin test pay-in runs",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+    },
+)
 def admin_list_payin_runs(
     _admin: AdminUser,
     db: DbSession,
@@ -168,7 +254,17 @@ def admin_list_payin_runs(
     return list_admin_payin_runs(db, user_id=user_id, limit=limit, offset=offset)
 
 
-@router.get("/reconciliation", response_model=AdminReconciliationResponse)
+@router.get(
+    "/reconciliation",
+    response_model=AdminReconciliationResponse,
+    summary="Inspect outbound transfer reconciliation queue",
+    description="Lists outbound transfers currently pending, retrying, or failed along with summary counts.",
+    response_description="Transfer reconciliation overview",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+    },
+)
 def admin_get_reconciliation(
     _admin: AdminUser,
     db: DbSession,
@@ -177,7 +273,17 @@ def admin_get_reconciliation(
     return get_admin_reconciliation(db, limit=limit)
 
 
-@router.post("/reconciliation/run", response_model=AdminReconciliationRunResponse)
+@router.post(
+    "/reconciliation/run",
+    response_model=AdminReconciliationRunResponse,
+    summary="Run outbound transfer reconciliation pass",
+    description="Executes an on-demand reconcile-before-retry pass: queries the payment provider for uncertain transfers before settling, reversing, or safely retrying with the existing idempotency key.",
+    response_description="Reconciliation pass completed",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Admin privileges required"},
+    },
+)
 def admin_run_reconciliation(
     request: Request,
     admin: AdminUser,

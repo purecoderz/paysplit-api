@@ -14,6 +14,15 @@ router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
     "/payments/{provider}",
     response_model=WebhookAckResponse,
     status_code=status.HTTP_200_OK,
+    summary="Receive signed payment and transfer webhooks",
+    description="Verifies the raw-body HMAC signature (`x-paystack-signature`), deduplicates on `(provider, provider_event_id)` and `(provider, provider_reference)`, atomically posts double-entry ledger entries, triggers auto-splits on confirmed DVA pay-ins, and settles or reverses outbound transfers without ever regressing a finalized state.",
+    response_description="Webhook acknowledged (`processed`, `duplicate`, or `ignored`)",
+    responses={
+        400: {"description": "Malformed webhook JSON or invalid payload fields"},
+        401: {"description": "Missing or invalid HMAC webhook signature"},
+        404: {"description": "Unsupported payment provider"},
+        499: {"description": "Client disconnected before request body completed"},
+    },
 )
 async def receive_payment_webhook(
     provider: str,

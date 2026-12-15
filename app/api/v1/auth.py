@@ -26,6 +26,13 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
     "/register",
     response_model=RegisterResponse,
     status_code=status.HTTP_201_CREATED,
+    summary="Register a new customer account",
+    description="Creates an unverified customer account and sends a 6-digit email verification code.",
+    response_description="Account created, verification code sent",
+    responses={
+        409: {"description": "An account with this email already exists"},
+        429: {"description": "Rate limit exceeded (5 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("auth.register", max_requests=5, window_seconds=60))],
 )
 def register(
@@ -51,6 +58,13 @@ def register(
 @router.post(
     "/verify-email",
     response_model=RegisterResponse,
+    summary="Verify email address with 6-digit OTP",
+    description="Verifies a customer's email address using the 6-digit code sent via email. Codes expire after 60 minutes and burn after 5 wrong attempts.",
+    response_description="Email verified successfully",
+    responses={
+        400: {"description": "Invalid, expired, or burned verification code"},
+        429: {"description": "Rate limit exceeded (10 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("auth.verify_email", max_requests=10, window_seconds=60))],
 )
 def verify_email(
@@ -72,6 +86,12 @@ def verify_email(
 @router.post(
     "/resend-verification",
     response_model=MessageResponse,
+    summary="Resend email verification OTP",
+    description="Non-enumerating endpoint that sends a new 6-digit verification code if an unverified account exists and the 60-second cooldown has elapsed.",
+    response_description="Generic confirmation returned (non-enumerating)",
+    responses={
+        429: {"description": "Rate limit exceeded (5 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("auth.resend_verification", max_requests=5, window_seconds=60))],
 )
 def resend_verification(
@@ -96,6 +116,14 @@ def resend_verification(
 @router.post(
     "/login",
     response_model=TokenResponse,
+    summary="Sign in and issue access and refresh tokens",
+    description="Authenticates a verified user and returns a 30-minute access JWT, a single-use rotating 7-day refresh token, and onboarding state.",
+    response_description="Authenticated; access and refresh tokens issued",
+    responses={
+        401: {"description": "Invalid email or password, or deactivated account"},
+        403: {"description": "Email address has not been verified yet"},
+        429: {"description": "Rate limit exceeded (10 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("auth.login", max_requests=10, window_seconds=60))],
 )
 def login(
@@ -113,6 +141,13 @@ def login(
 @router.post(
     "/refresh",
     response_model=TokenResponse,
+    summary="Rotate refresh token and issue a new token pair",
+    description="Exchanges a valid single-use refresh token for a new access JWT and refresh token. Replaying an already-rotated token triggers theft detection and revokes all active sessions.",
+    response_description="Tokens rotated successfully",
+    responses={
+        401: {"description": "Invalid, expired, or replayed refresh token"},
+        429: {"description": "Rate limit exceeded (20 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("auth.refresh", max_requests=20, window_seconds=60))],
 )
 def refresh_tokens(
@@ -130,6 +165,12 @@ def refresh_tokens(
 @router.post(
     "/logout",
     response_model=MessageResponse,
+    summary="Log out current session",
+    description="Revokes the submitted refresh token without signing out concurrent sessions on other devices.",
+    response_description="Logged out successfully",
+    responses={
+        429: {"description": "Rate limit exceeded (20 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("auth.logout", max_requests=20, window_seconds=60))],
 )
 def logout(
@@ -148,6 +189,12 @@ def logout(
 @router.post(
     "/forgot-password",
     response_model=MessageResponse,
+    summary="Request password reset OTP",
+    description="Non-enumerating endpoint that sends a 6-digit password reset code if an active account exists and the 60-second cooldown has elapsed.",
+    response_description="Generic confirmation returned (non-enumerating)",
+    responses={
+        429: {"description": "Rate limit exceeded (5 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("auth.forgot_password", max_requests=5, window_seconds=60))],
 )
 def forgot_password(
@@ -172,6 +219,13 @@ def forgot_password(
 @router.post(
     "/reset-password",
     response_model=MessageResponse,
+    summary="Reset password with 6-digit OTP",
+    description="Updates the user's password using a valid 6-digit reset code and revokes all active refresh tokens.",
+    response_description="Password reset successfully; active sessions revoked",
+    responses={
+        400: {"description": "Invalid, expired, or burned password reset code"},
+        429: {"description": "Rate limit exceeded (10 requests / 60s per IP)"},
+    },
     dependencies=[Depends(rate_limit("auth.reset_password", max_requests=10, window_seconds=60))],
 )
 def reset_password(
@@ -189,6 +243,15 @@ def reset_password(
     )
 
 
-@router.get("/me", response_model=AuthUserResponse)
+@router.get(
+    "/me",
+    response_model=AuthUserResponse,
+    summary="Get current authenticated user",
+    description="Returns core identity, email verification, and KYC status for the bearer access token.",
+    response_description="Authenticated user summary",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+    },
+)
 def get_me(current_user: CurrentUser) -> AuthUserResponse:
     return AuthUserResponse.model_validate(current_user)

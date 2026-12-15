@@ -38,7 +38,33 @@ async def lifespan(_app: FastAPI):
         stop_scheduler()
 
 
-app = FastAPI(title="PaySplit API", version="0.1.0", lifespan=lifespan)
+OPENAPI_TAGS = [
+    {"name": "Health", "description": "Service and PostgreSQL readiness probe."},
+    {"name": "Auth", "description": "Registration, 6-digit OTP verification, JWT login, single-use refresh rotation, and password reset."},
+    {"name": "Users & Profile", "description": "Customer profile onboarding, expected salary schedule, and KYC tier limits."},
+    {"name": "KYC", "description": "Regional Nigerian BVN/NIN verification and multipart selfie ML liveness."},
+    {"name": "Salary Account", "description": "Dedicated Virtual Account (DVA) provisioning and collection balance."},
+    {"name": "Banks", "description": "Supported bank directory via PaymentProvider."},
+    {"name": "Wallets", "description": "Internal savings wallets with ledger-derived balances."},
+    {"name": "Beneficiaries", "description": "Bank account resolution and external transfer recipients (account numbers masked)."},
+    {"name": "Split Rules", "description": "Priority-ordered percentage and fixed salary allocation rules."},
+    {"name": "Splits", "description": "Manual Run Now preview/execution and immutable split execution history."},
+    {"name": "Dashboard", "description": "Ledger-derived financial overview separating income, allocations, wallets, remainder, and in-transit funds."},
+    {"name": "Transactions & Statements", "description": "Paginated transaction history, PDF/JSON receipts, and ledger-reconciled CSV/PDF statements."},
+    {"name": "Admin", "description": "Role-isolated admin metrics, user inspection, test pay-ins, and transfer reconciliation."},
+    {"name": "Webhooks", "description": "HMAC-SHA512 verified, idempotent payment and transfer webhooks."},
+]
+
+app = FastAPI(
+    title="PaySplit API",
+    description=(
+        "Automated salary-splitting backend built on an append-only PostgreSQL double-entry ledger. "
+        "All monetary values use integer minor units (kobo) and percentages use integer basis points (`1..10000`)."
+    ),
+    version="0.1.0",
+    openapi_tags=OPENAPI_TAGS,
+    lifespan=lifespan,
+)
 
 _cors_origins = settings.cors_origins_list
 app.add_middleware(
@@ -96,7 +122,16 @@ app.include_router(webhooks_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 
 
-@app.get("/health", tags=["Health"])
+@app.get(
+    "/health",
+    tags=["Health"],
+    summary="Service and database health check",
+    description="Executes a live `SELECT 1` probe against PostgreSQL to verify database connectivity.",
+    response_description="Service and database are healthy",
+    responses={
+        503: {"description": "Database is unreachable"},
+    },
+)
 def health_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))

@@ -23,7 +23,17 @@ from app.services.reporting import (
 router = APIRouter(tags=["Transactions & Statements"])
 
 
-@router.get("/transactions", response_model=TransactionListResponse)
+@router.get(
+    "/transactions",
+    response_model=TransactionListResponse,
+    summary="List transaction history",
+    description="Returns paginated, filterable ledger-backed transaction history with masked counterparty account numbers.",
+    response_description="Paginated transaction list",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Email verification required"},
+    },
+)
 def read_transactions(
     current_user: VerifiedEmailUser,
     db: DbSession,
@@ -52,7 +62,18 @@ def read_transactions(
     )
 
 
-@router.get("/transactions/{transaction_id}", response_model=TransactionItemResponse)
+@router.get(
+    "/transactions/{transaction_id}",
+    response_model=TransactionItemResponse,
+    summary="Get transaction details",
+    description="Returns details for a single transaction owned by the customer.",
+    response_description="Transaction details",
+    responses={
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Email verification required"},
+        404: {"description": "Transaction not found"},
+    },
+)
 def read_transaction_detail(
     transaction_id: UUID,
     current_user: VerifiedEmailUser,
@@ -64,13 +85,21 @@ def read_transaction_detail(
 @router.get(
     "/transactions/{transaction_id}/receipt",
     response_model=TransactionReceiptResponse,
+    summary="Download completed transaction receipt (PDF or JSON)",
+    description="Generates a receipt for a completed transaction as a pure-Python PDF 1.4 file (`format=pdf`) or structured JSON (`format=json`).",
+    response_description="Completed transaction receipt returned as PDF or JSON",
     responses={
         200: {
+            "description": "Completed transaction receipt returned as PDF or JSON",
             "content": {
                 "application/pdf": {},
                 "application/json": {},
-            }
-        }
+            },
+        },
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Email verification required"},
+        404: {"description": "Transaction not found"},
+        409: {"description": "Receipts are only available for completed transactions"},
     },
 )
 def download_transaction_receipt(
@@ -94,13 +123,20 @@ def download_transaction_receipt(
 
 @router.get(
     "/statements",
+    summary="Download ledger-reconciled account statement (CSV or PDF)",
+    description="Generates a date-bounded (`date_from`..`date_to`) account statement reconciled against ledger-derived opening and closing balances.",
+    response_description="Ledger-reconciled account statement returned as CSV or PDF",
     responses={
         200: {
+            "description": "Ledger-reconciled account statement returned as CSV or PDF",
             "content": {
                 "text/csv": {},
                 "application/pdf": {},
-            }
-        }
+            },
+        },
+        401: {"description": "Missing, invalid, or expired bearer token"},
+        403: {"description": "Email verification required"},
+        422: {"description": "Invalid date range (e.g. `date_from > date_to` or exceeds maximum window)"},
     },
 )
 def download_statement(
